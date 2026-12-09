@@ -13,7 +13,6 @@ const phoneThen = (u, app, chip) => (!u.phoneOpen ? ['phone'] : u.app !== app ? 
 
 function steps(state, network) {
   const T = state.tutorialTarget;
-  const tName = network?.stations?.[T]?.name || 'the next station';
   const bus = network?.vehicle === 'bus';
   const ride = bus ? 'bus' : 'train';
   const hasQ = (s, pred) => (s.feed || []).some((f) => f.kind === 'question' && pred(f));
@@ -32,18 +31,18 @@ function steps(state, network) {
     { text: "See that — a whole half of the map just greyed out. The hider can't be there anymore. Now get a direction: ask Compass N/S. Stack answers on top of each other and the possible area keeps shrinking.",
       target: (s, u) => phoneThen(u, 'texts', 'chip-cns'),
       done: (s) => hasQ(s, (f) => f.type === 'compass') },
-    { text: `That's the real game — deduce, don't guess. Your answers now lean one way: toward ${tName}. Before you set off, start the Thermometer. It remembers where you're standing so you can tell if you're getting closer.`,
+    { text: `That's the real game — deduce, don't guess. Look at your map now: only part of it is still lit, and the hider has to be somewhere in there. I'm not going to tell you which stop — reading that map is the whole skill, and it's yours to make. Before you head out, start the Thermometer: it remembers where you're standing so you can tell if you're getting closer.`,
       target: (s, u) => phoneThen(u, 'texts', 'chip-thermo-start'),
       done: (s) => !!s.thermoStart },
-    { text: `Now go to them. Put the phone away and tap the glowing stop to catch the ${ride} toward ${tName}.`,
+    { text: `Your move. Put the phone away and tap the glowing stop to catch the ${ride} — aim for the lit patch of map you just narrowed down.`,
       target: (s, u) => (u.phoneOpen ? ['phone-close'] : ['board']),
       done: (s, u) => u.busScene || !!s.aboard },
-    { text: bus ? 'Here comes your bus — hop on.' : `Pick a platform whose line runs to ${tName}, then board when it pulls in.`,
+    { text: bus ? 'Here comes your bus — hop on.' : `Pick a line heading into your search area, then board when it pulls in.`,
       target: (s, u) => (u.phoneOpen ? ['phone-close'] : ['board-line', 'platform', 'board']),
       done: (s) => !!s.aboard },
-    { text: `Rolling — and riding is paying you coins as you go. Tell the driver your stop: get off at ${tName}.`,
-      alt: (s) => !s.aboard && s.seekerStation !== T ? `Not quite — board again and ride to ${tName}.` : null,
-      target: (s, u) => (s.aboard ? [`stop-${T}`] : u.phoneOpen ? ['phone-close'] : ['board-line', 'platform', 'board']),
+    { text: `Rolling — and riding pays you coins as you go. You choose when to get off: pick the stop that sits inside the lit part of your map.`,
+      alt: (s) => !s.aboard && s.seekerStation !== T ? `Not their station — but that's not a waste: you just ruled this spot out. Hop back on and try another stop in your search area.` : null,
+      target: (s, u) => (s.aboard ? ['get-off'] : u.phoneOpen ? ['phone-close'] : ['board-line', 'platform', 'board']),
       done: (s) => s.seekerStation === T && !s.aboard },
     { text: "You made it. Now read that Thermometer — WARMER means you closed the distance, and it greys out the entire colder half of the map. Open Texts and read it.",
       target: (s, u) => phoneThen(u, 'texts', 'chip-thermo-read'),

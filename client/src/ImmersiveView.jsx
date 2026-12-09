@@ -540,7 +540,7 @@ function OnboardView({ state, network, onRide }) {
         <span className="ob-line" style={{ background: line.color, color: readableOn(line.color) }}>{line.name}</span>
         <span className="ob-sub">{vehicle === 'bus' ? "On the bus" : "On the train"} — that's the real street out the window</span>
       </div>
-      <div className="ob-panel">
+      <div className="ob-panel" data-tut="get-off">
         <div className="ob-panel-title">Tell the driver your stop</div>
         <div className="ob-stops">
           {stops.map((s) => (

@@ -171,7 +171,69 @@ async function deleteMap(uid, id) {
   return { ok: !!res.rowCount };
 }
 
+// Publish / unpublish a map you own. Public maps show up in the gallery and
+// can be opened by their share link; flipping it back private hides both.
+async function setMapPublic(uid, id, isPublic) {
+  const res = await db.query(
+    'UPDATE maps SET is_public = $1, updated_at = now() WHERE id = $2 AND owner_id = $3 RETURNING id, is_public',
+    [!!isPublic, id, uid]
+  );
+  if (!res.rowCount) return { error: 'Map not found' };
+  return { ok: true, id: res.rows[0].id, isPublic: res.rows[0].is_public };
+}
+
+// A light summary of a def for gallery cards — no need to ship the whole
+// station/line payload just to list maps.
+function summarize(def) {
+  const d = def || {};
+  const stations = d.stations || {};
+  const lines = Array.isArray(d.lines) ? d.lines : [];
+  const ids = Object.keys(stations);
+  let center = d.center || null;
+  if (!center && ids.length) {
+    const lat = ids.reduce((s, k) => s + (stations[k].lat || 0), 0) / ids.length;
+    const lng = ids.reduce((s, k) => s + (stations[k].lng || 0), 0) / ids.length;
+    center = [lat, lng];
+  }
+  return {
+    vehicle: d.vehicle === 'bus' ? 'bus' : 'train',
+    stationCount: ids.length,
+    lineCount: lines.length,
+    center,
+  };
+}
+
+// The public gallery: newest public maps, with the author's name and a small
+// summary. Capped so the list stays quick.
+async function listPublicMaps(limit = 60) {
+  const res = await db.query(
+    `SELECT m.id, m.name, m.def, m.updated_at, u.username AS author
+       FROM maps m JOIN users u ON u.id = m.owner_id
+      WHERE m.is_public = true
+      ORDER BY m.updated_at DESC
+      LIMIT $1`,
+    [Math.min(200, Math.max(1, limit))]
+  );
+  return res.rows.map((r) => ({
+    id: r.id, name: r.name, author: r.author, ...summarize(r.def),
+  }));
+}
+
+// Fetch one public map's full definition so it can be played.
+async function getPublicMap(id) {
+  const res = await db.query(
+    `SELECT m.id, m.name, m.def, u.username AS author
+       FROM maps m JOIN users u ON u.id = m.owner_id
+      WHERE m.id = $1 AND m.is_public = true`,
+    [id]
+  );
+  if (!res.rowCount) return null;
+  const r = res.rows[0];
+  return { id: r.id, name: r.name, author: r.author, def: r.def };
+}
+
 module.exports = {
   sign, verifyToken, register, login, getData, saveData, recordGame,
   recordScore, topScores, saveMap, listMyMaps, deleteMap,
+  setMapPublic, listPublicMaps, getPublicMap,
 };

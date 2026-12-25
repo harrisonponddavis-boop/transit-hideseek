@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { saveMap, listMyMaps, deleteMap } from './auth';
+import { saveMap, listMyMaps, deleteMap, setMapPublic } from './auth';
 import { suggestLines } from './suggest';
 
 const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
@@ -216,6 +216,21 @@ export default function MapMaker({ user, accounts, onPlay, onExit }) {
   };
   const removeMap = async (id) => { await deleteMap(id); if (editingId === id) setEditingId(null); listMyMaps().then(setMyMaps); };
 
+  // Publish / unpublish a saved map to the community gallery.
+  const togglePublic = async (m) => {
+    const next = !m.isPublic;
+    setMyMaps((prev) => prev.map((x) => (x.id === m.id ? { ...x, isPublic: next } : x))); // optimistic
+    const r = await setMapPublic(m.id, next);
+    if (r?.error) { flash(r.error); listMyMaps().then(setMyMaps); return; }
+    flash(next ? 'Shared ✓ — anyone with the link can play' : 'Made private');
+  };
+  const shareLink = (id) => `${window.location.origin}/?map=${id}`;
+  const copyShare = async (id) => {
+    const url = shareLink(id);
+    try { await navigator.clipboard.writeText(url); flash('Link copied ✓'); }
+    catch { flash(url); }
+  };
+
   const search = async (e) => {
     e?.preventDefault?.();
     if (!query.trim()) return;
@@ -327,13 +342,22 @@ export default function MapMaker({ user, accounts, onPlay, onExit }) {
           <div className="mm-mymaps">
             <div className="mm-section">My Maps</div>
             {myMaps.map((m) => (
-              <div className="mm-row" key={m.id}>
-                <span className="mm-name-input" style={{ flex: 1 }}>{m.name}</span>
-                <button className="ghost small" onClick={() => onPlay(m.def)}>Play</button>
-                <button className="ghost small" onClick={() => loadMap(m)}>Edit</button>
-                <button className="ghost small" onClick={() => removeMap(m.id)}>✕</button>
+              <div className="mm-mapcard" key={m.id}>
+                <div className="mm-row">
+                  <span className="mm-name-input" style={{ flex: 1 }}>{m.name}{m.isPublic && <span className="mm-badge">Shared</span>}</span>
+                  <button className="ghost small" onClick={() => onPlay(m.def)}>Play</button>
+                  <button className="ghost small" onClick={() => loadMap(m)}>Edit</button>
+                  <button className="ghost small" onClick={() => removeMap(m.id)}>✕</button>
+                </div>
+                <div className="mm-share">
+                  <button className={`small ${m.isPublic ? '' : 'ghost'}`} onClick={() => togglePublic(m)}>
+                    {m.isPublic ? '🌍 Shared — tap to unshare' : '🌍 Share to community'}
+                  </button>
+                  {m.isPublic && <button className="ghost small" onClick={() => copyShare(m.id)}>🔗 Copy link</button>}
+                </div>
               </div>
             ))}
+            <p className="hint" style={{ marginTop: 4 }}>Shared maps show up in <b>Community Maps</b> on the home screen, and anyone with the link can play.</p>
           </div>
         )}
       </div>

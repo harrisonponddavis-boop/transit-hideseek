@@ -94,3 +94,24 @@ export async function deleteMap(id) {
     return { ok: true };
   } catch { return { error: 'offline' }; }
 }
+// Publish / unpublish one of your maps so others can play it.
+export async function setMapPublic(id, isPublic) {
+  try { return await jsonPost(`/me/maps/${id}/public`, { public: isPublic }, true); }
+  catch { return { error: 'offline' }; }
+}
+
+// The community gallery of shared maps (public — no token needed).
+export async function listPublicMaps() {
+  try {
+    const r = await fetch('/maps/public');
+    const d = await r.json();
+    return Array.isArray(d.maps) ? d.maps : [];
+  } catch { return []; }
+}
+export async function getPublicMap(id) {
+  try {
+    const r = await fetch(`/maps/public/${id}`);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}

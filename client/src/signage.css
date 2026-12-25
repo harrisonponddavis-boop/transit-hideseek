@@ -125,6 +125,7 @@ input[type='text']:focus, input[type='password']:focus { border-color: var(--amb
 .mode-tile.board .mt-icon { background: var(--line-amber); color: #121417; }
 .mode-tile.multi .mt-icon { background: var(--line-blue); }
 .mode-tile.maker .mt-icon { background: #121417; }
+.mode-tile.community .mt-icon { background: #00a3b3; }
 .mode-tile.study .mt-icon { background: var(--line-green); }
 .mode-tile.help .mt-icon { background: #6a7078; }
 /* the Leaderboards tile is .mode-tile.board — out-specify the .board header rules */

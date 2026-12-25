@@ -1221,7 +1221,22 @@ a { color: var(--amber); }
 .mm-name-input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; background: var(--panel-2);
   border: 1px solid var(--edge); border-radius: 4px; padding: 5px 8px; color: var(--bone); }
 .mm-actions { display: flex; gap: 8px; margin-top: 8px; }
-.mm-mymaps { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 6px; max-height: 26vh; overflow-y: auto; }
+.mm-mymaps { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 6px; max-height: 34vh; overflow-y: auto; }
+.mm-mapcard { border: 1px solid var(--edge); border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+.mm-share { display: flex; gap: 6px; margin-top: 4px; }
+.mm-badge { margin-left: 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.05em;
+  background: var(--line-green, #0e9f6e); color: #fff; border-radius: 10px; padding: 1px 7px; vertical-align: middle; }
+
+/* Community gallery */
+.gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.gal-card { border: 1px solid var(--edge); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.gal-top { display: flex; align-items: center; gap: 8px; }
+.gal-veh { font-size: 22px; flex: none; }
+.gal-meta { min-width: 0; }
+.gal-name { font-family: var(--display); font-weight: 800; font-size: 14px; color: var(--bone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-by { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-stat { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.gal-card button { margin-top: auto; }
 @media (max-width: 760px) {
   .mm-shell { flex-direction: column; }
   .mm-panel { width: auto; height: 44vh; border-left: none; border-top: 1px solid var(--edge); }

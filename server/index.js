@@ -125,6 +125,22 @@ app.post('/me/maps', requireAuth, h(async (req, res) => {
 app.delete('/me/maps/:id', requireAuth, h(async (req, res) => {
   res.json(await auth.deleteMap(req.uid, req.params.id));
 }));
+// Publish / unpublish one of your maps to the community gallery.
+app.post('/me/maps/:id/public', requireAuth, h(async (req, res) => {
+  res.json(await auth.setMapPublic(req.uid, req.params.id, !!(req.body || {}).public));
+}));
+
+// The public community gallery (no sign-in needed to browse or play).
+app.get('/maps/public', h(async (_req, res) => {
+  if (!db.enabled) return res.json({ maps: [] });
+  res.json({ maps: await auth.listPublicMaps() });
+}));
+app.get('/maps/public/:id', h(async (req, res) => {
+  if (!db.enabled) return res.status(404).json({ error: 'Not found' });
+  const m = await auth.getPublicMap(req.params.id);
+  if (!m) return res.status(404).json({ error: 'That shared map was not found — it may have been unpublished' });
+  res.json(m);
+}));
 
 // City list for the picker, and per-city network for the map
 app.get('/cities', (_req, res) => res.json(listCities()));

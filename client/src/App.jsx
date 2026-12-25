@@ -14,6 +14,8 @@ import CareerHub, { CareerReward } from './CareerHub';
 import Leaderboard from './Leaderboard';
 import Tutorial from './Tutorial';
 import MapMaker from './MapMaker';
+import Gallery from './Gallery';
+import { getPublicMap } from './auth';
 import { buildCustomNetwork } from './custommap';
 import {
   loadCareer, saveCareerLocal, normalizeCareer, starsFor, payoutFor,
@@ -44,6 +46,7 @@ export default function App() {
   const [boardMode, setBoardMode] = useState(false); // showing the leaderboards
   const [tutorialMode, setTutorialMode] = useState(false); // running the interactive tutorial
   const [makerMode, setMakerMode] = useState(false); // showing the map maker
+  const [galleryMode, setGalleryMode] = useState(false); // showing the community gallery
   const [career, setCareer] = useState(() => loadCareer()); // career/story profile
   const [careerReward, setCareerReward] = useState(null); // { job, stars, payout }
   const [activeJob, setActiveJob] = useState(null); // career job being played (for mission UI)
@@ -150,9 +153,24 @@ export default function App() {
     setImmersive(true);
     setNetwork(buildCustomNetwork(def));
     setMakerMode(false);
+    setGalleryMode(false);
     const r = await send('createSolo', { name: user || 'Seeker', map: def });
     if (r?.error) { flash(r.error); setState(null); setNetwork(null); }
   };
+  // Play a shared map by its id (from the gallery or a "…/?map=<id>" link).
+  const playPublicMap = async (id) => {
+    const m = await getPublicMap(id);
+    if (!m?.def) { flash('That shared map was not found — it may have been unpublished'); return; }
+    playCustomMap(m.def);
+  };
+
+  // A shareable "…/?map=<id>" link drops anyone straight into that shared map.
+  useEffect(() => {
+    try {
+      const id = new URLSearchParams(window.location.search).get('map');
+      if (id) playPublicMap(id);
+    } catch { /* ignore */ }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start a career job: launch a solo hunt in the job's city with any perk bonus.
   const playJob = async (job) => {
@@ -227,10 +245,11 @@ export default function App() {
 
   let view, immersiveActive = false;
   if (!state && makerMode) view = <MapMaker user={user} accounts={accounts} onPlay={playCustomMap} onExit={() => setMakerMode(false)} />;
+  else if (!state && galleryMode) view = <Gallery onPlay={playCustomMap} onExit={() => setGalleryMode(false)} />;
   else if (!state && careerMode) view = <CareerHub career={career} commit={commitCareer} onPlayJob={playJob} onFreeRoam={playFreeRoam} onExit={() => setCareerMode(false)} />;
   else if (!state && boardMode) view = <Leaderboard user={user} onExit={() => setBoardMode(false)} />;
   else if (!state) view = <Home flash={flash} user={user} accounts={accounts} onAuthed={handleAuthed} onLogout={handleLogout}
-    onCareer={() => setCareerMode(true)} onBoard={() => setBoardMode(true)} onTutorial={startTutorial} onMaker={() => setMakerMode(true)} />;
+    onCareer={() => setCareerMode(true)} onBoard={() => setBoardMode(true)} onTutorial={startTutorial} onMaker={() => setMakerMode(true)} onGallery={() => setGalleryMode(true)} />;
   else if (state.phase === 'lobby') view = <Lobby state={state} act={act} />;
   else if (state.phase === 'hiding')
     view = state.you.role === 'hider'
@@ -281,7 +300,7 @@ function Board({ state, network, theme, setTheme }) {
   );
 }
 
-function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, onTutorial, onMaker }) {
+function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, onTutorial, onMaker, onGallery }) {
   const [name, setName] = useState(() => user || '');
   const [code, setCode] = useState('');
   const [cities, setCities] = useState([]);
@@ -391,8 +410,15 @@ function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, on
               <button className="mode-tile maker" onClick={onMaker}>
                 <span className="mt-icon">🗺️</span>
                 <span className="mt-name">Map Maker</span>
-                <span className="mt-sub">Build & play your own map</span>
+                <span className="mt-sub">Build, play & share your own</span>
               </button>
+              {accounts && (
+                <button className="mode-tile community" onClick={onGallery}>
+                  <span className="mt-icon">🌍</span>
+                  <span className="mt-name">Community Maps</span>
+                  <span className="mt-sub">Play maps players have shared</span>
+                </button>
+              )}
               {accounts && (
                 <button className="mode-tile board" onClick={onBoard}>
                   <span className="mt-icon">🏆</span>

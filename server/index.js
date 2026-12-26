@@ -16,6 +16,9 @@ const STREET_VIEW_KEY = process.env.GOOGLE_MAPS_KEY || '';
 // Separate browser key for the in-app Street View iframe (Maps Embed API).
 // Safe to expose to clients; restrict it to your domain in Google Cloud.
 const EMBED_KEY = process.env.GOOGLE_MAPS_BROWSER_KEY || '';
+// Anthropic key for Expert Mode's AI curse-checker (vision). Optional: the
+// feature degrades gracefully without it, like the others.
+const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY || '';
 
 const app = express();
 const server = http.createServer(app);
@@ -32,7 +35,7 @@ const tts = require('./tts');
 const dist = path.join(__dirname, '..', 'client', 'dist');
 app.use(express.static(dist));
 // Client config (no secrets beyond the browser-safe embed key)
-app.get('/config', (_req, res) => res.json({ embedKey: EMBED_KEY, accounts: db.enabled, voices: tts.enabled }));
+app.get('/config', (_req, res) => res.json({ embedKey: EMBED_KEY, accounts: db.enabled, voices: tts.enabled, ai: !!ANTHROPIC_KEY }));
 tts.mount(app);
 
 // ---- Accounts (username + password) ------------------------------------
@@ -422,6 +425,11 @@ server.listen(PORT, () => {
     STREET_VIEW_KEY
       ? `Street View photos: ENABLED (key ends in …${STREET_VIEW_KEY.slice(-4)})`
       : 'Street View photos: DISABLED (no GOOGLE_MAPS_KEY env var)'
+  );
+  console.log(
+    ANTHROPIC_KEY
+      ? `AI curse-checker: KEY DETECTED (ends in …${ANTHROPIC_KEY.slice(-4)})`
+      : 'AI curse-checker: no ANTHROPIC_API_KEY (Expert Mode AI checks disabled)'
   );
   // Bring up the accounts database if one is configured (safe no-op otherwise).
   db.init().catch((e) => console.error('[db] init error:', e.message));

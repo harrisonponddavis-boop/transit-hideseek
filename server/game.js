@@ -362,10 +362,14 @@ async function capturePhoto(game, key, pov = {}) {
 function maybePlayCurse(game, closingIn = false) {
   if (!game.expert || !game.solo || game.phase !== 'seeking') return;
   if (game.activeCurse) return;                 // one curse at a time
-  if (!closingIn && Math.random() > 0.35) return; // otherwise ~1 in 3 asks
+  // Always play a card on the first question (so the mode announces itself),
+  // then reliably once the zone is locked, else ~2 in 5 questions.
+  const seed = !game.playedFirstCard;
+  if (!seed && !closingIn && Math.random() > 0.4) return;
 
   const card = curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled });
   if (!card) return;
+  game.playedFirstCard = true;
 
   if (card.kind === 'scavenger') {
     game.activeCurse = { kind: 'scavenger', id: card.id, name: card.name, find: card.find, check: card.check, attempts: 0 };

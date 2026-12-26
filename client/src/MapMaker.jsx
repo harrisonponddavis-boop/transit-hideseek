@@ -10,7 +10,7 @@ const LINE_COLORS = ['#e2231a', '#0077c8', '#009b3a', '#f9a01b', '#7a3fbf', '#00
 
 // A player-made transit map: draw an area, drop stations, connect them into
 // lines, then save it or play a solo hunt on it.
-export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
+export default function MapMaker({ user, accounts, aiEnabled, onPlay, onHost, onExit }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
@@ -31,6 +31,9 @@ export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
   const [sugg, setSugg] = useState(null);      // { note, stations, lines } from Suggest lines
   const [suggPick, setSuggPick] = useState({}); // line index -> chosen
   const [suggBusy, setSuggBusy] = useState(false);
+  const [expert, setExpert] = useState(false);          // this map is an Expert (curses) map
+  const [catalog, setCatalog] = useState([]);           // scavenger-curse catalog
+  const [curseOn, setCurseOn] = useState({});           // id -> included?
 
   // refs so Leaflet event handlers always see current values
   const toolRef = useRef(tool); toolRef.current = tool;
@@ -119,6 +122,17 @@ export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
 
   useEffect(() => { if (accounts && user) listMyMaps().then(setMyMaps); }, [accounts, user]);
 
+  // Load the scavenger-curse catalog for the Expert Mode picker (default: all on).
+  useEffect(() => {
+    fetch('/curses').then((r) => r.json()).then((c) => {
+      const list = c.scavenger || [];
+      setCatalog(list);
+      setCurseOn((prev) => Object.keys(prev).length ? prev : Object.fromEntries(list.map((x) => [x.id, true])));
+    }).catch(() => {});
+  }, []);
+  const toggleCurse = (id) => setCurseOn((p) => ({ ...p, [id]: !p[id] }));
+  const selectedCurseIds = () => catalog.filter((c) => curseOn[c.id]).map((c) => c.id);
+
   // ---- line drawing ----
   const startLine = () => { setTool('line'); setLineDraft([]); };
   const finishLine = () => {
@@ -180,6 +194,7 @@ export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
     name: name.trim() || 'My Map', vehicle, area,
     stations, lines,
     startStation: lines[0]?.stops?.[0] || Object.keys(stations)[0],
+    ...(expert ? { expert: true, curses: selectedCurseIds() } : {}),
   });
 
   const canPlay = Object.keys(stations).length >= 2 && lines.length >= 1;
@@ -203,6 +218,10 @@ export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
     setStations(d.stations || {});
     setLines(d.lines || []);
     setArea(d.area || []);
+    setExpert(!!d.expert);
+    if (Array.isArray(d.curses)) {
+      setCurseOn(Object.fromEntries(catalog.map((c) => [c.id, d.curses.includes(c.id)])));
+    }
     setEditingId(m.id);
     setLineDraft(null); setTool('station');
     // bump the id counter past any existing station ids
@@ -332,8 +351,35 @@ export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
           ))}
         </div>
 
+        <div className="mm-expert">
+          <div className="mm-section" style={{ marginTop: 0 }}>Expert Mode {aiEnabled ? '' : '(needs AI — unavailable)'}</div>
+          <button
+            className={`expert-toggle ${expert ? 'on' : 'ghost'}`}
+            disabled={!aiEnabled}
+            onClick={() => setExpert((v) => !v)}
+          >
+            <span className="mt-icon">⚡</span>
+            <span>{expert ? 'Expert map: ON — the Phantom curses seekers' : 'Expert map: off'}</span>
+          </button>
+          {expert && (
+            <>
+              <p className="hint" style={{ margin: '6px 0' }}>Pick which scavenger curses the Phantom can draw on this map. Untick ones that won't be findable here.</p>
+              <div className="mm-curse-grid">
+                {catalog.map((c) => (
+                  <label key={c.id} className={`mm-curse ${curseOn[c.id] ? 'on' : ''}`} title={c.find}>
+                    <input type="checkbox" checked={!!curseOn[c.id]} onChange={() => toggleCurse(c.id)} />
+                    <span className={`mm-tier mm-tier-${c.tier}`} />
+                    <span>{c.name}</span>
+                  </label>
+                ))}
+              </div>
+              {selectedCurseIds().length === 0 && <p className="hint" style={{ color: 'var(--red)' }}>Pick at least one curse, or the Phantom will only use time/coin cards.</p>}
+            </>
+          )}
+        </div>
+
         <div className="mm-actions">
-          <button style={{ flex: 1 }} disabled={!canPlay} onClick={() => onPlay(buildDef())}>▶ Play solo</button>
+          <button style={{ flex: 1 }} disabled={!canPlay} onClick={() => onPlay(buildDef())}>▶ Play solo{expert ? ' ⚡' : ''}</button>
           <button className="ghost" style={{ flex: 1 }} disabled={!canPlay} onClick={() => onHost(buildDef())}>🏠 Host</button>
           <button className="ghost" disabled={busy} onClick={doSave}>{editingId ? 'Update' : 'Save'}</button>
         </div>

@@ -48,6 +48,8 @@ export default function App() {
   const [tutorialMode, setTutorialMode] = useState(false); // running the interactive tutorial
   const [makerMode, setMakerMode] = useState(false); // showing the map maker
   const [galleryMode, setGalleryMode] = useState(false); // showing the community gallery
+  const [curseCamOpen, setCurseCamOpen] = useState(false); // expert-mode curse proof camera
+  const [aiEnabled, setAiEnabled] = useState(false); // server has an Anthropic key (expert mode)
   const [career, setCareer] = useState(() => loadCareer()); // career/story profile
   const [careerReward, setCareerReward] = useState(null); // { job, stars, payout }
   const [activeJob, setActiveJob] = useState(null); // career job being played (for mission UI)
@@ -67,6 +69,7 @@ export default function App() {
     fetch('/config').then((r) => r.json()).then((c) => {
       setEmbedKey(c.embedKey || '');
       setAccounts(!!c.accounts);
+      setAiEnabled(!!c.ai);
     }).catch(() => {});
     return () => socket.off('state', setState);
   }, []);
@@ -155,7 +158,7 @@ export default function App() {
     setNetwork(buildCustomNetwork(def));
     setMakerMode(false);
     setGalleryMode(false);
-    const r = await send('createSolo', { name: user || 'Seeker', map: def });
+    const r = await send('createSolo', { name: user || 'Seeker', map: def, expert: !!def.expert });
     if (r?.error) { flash(r.error); setState(null); setNetwork(null); }
   };
   // Host a multiplayer room on a player-made map: set the network locally so
@@ -261,13 +264,20 @@ export default function App() {
   };
 
   const seekerSeeking = state && state.phase === 'seeking' && state.you.role === 'seeker';
+  const activeCurse = seekerSeeking ? state.activeCurse : null;
+
+  // close the proof camera once the curse lifts (cleared or given up)
+  useEffect(() => { if (!activeCurse) setCurseCamOpen(false); }, [activeCurse]);
+
+  const submitCurseProof = (pov) => act('curseProof', pov);
+  const giveUpCurse = async () => { setCurseCamOpen(false); await act('giveUpCurse'); };
 
   let view, immersiveActive = false;
-  if (!state && makerMode) view = <MapMaker user={user} accounts={accounts} onPlay={playCustomMap} onHost={hostCustomMap} onExit={() => setMakerMode(false)} />;
+  if (!state && makerMode) view = <MapMaker user={user} accounts={accounts} aiEnabled={aiEnabled} onPlay={playCustomMap} onHost={hostCustomMap} onExit={() => setMakerMode(false)} />;
   else if (!state && galleryMode) view = <Gallery onPlay={playCustomMap} onExit={() => setGalleryMode(false)} />;
   else if (!state && careerMode) view = <CareerHub career={career} commit={commitCareer} onPlayJob={playJob} onFreeRoam={playFreeRoam} onExit={() => setCareerMode(false)} />;
   else if (!state && boardMode) view = <Leaderboard user={user} onExit={() => setBoardMode(false)} />;
-  else if (!state) view = <Home flash={flash} user={user} accounts={accounts} onAuthed={handleAuthed} onLogout={handleLogout}
+  else if (!state) view = <Home flash={flash} user={user} accounts={accounts} aiEnabled={aiEnabled} onAuthed={handleAuthed} onLogout={handleLogout}
     onCareer={() => setCareerMode(true)} onBoard={() => setBoardMode(true)} onTutorial={startTutorial} onMaker={() => setMakerMode(true)} onGallery={() => setGalleryMode(true)} />;
   else if (state.phase === 'lobby') view = <Lobby state={state} act={act} />;
   else if (state.phase === 'hiding')
@@ -289,6 +299,25 @@ export default function App() {
       {careerReward && (
         <CareerReward job={careerReward.job} stars={careerReward.stars} payout={careerReward.payout}
           onContinue={leaveJob} />
+      )}
+      {activeCurse?.kind === 'scavenger' && (
+        <div className="curse-banner">
+          <div className="curse-text"><b>⚡ Cursed by the Phantom</b><span>{activeCurse.find} You can't ask or guess until you do.</span></div>
+          <div className="curse-actions">
+            <button className="small" onClick={() => setCurseCamOpen(true)}>📸 Find it &amp; submit</button>
+            <button className="small ghost" onClick={giveUpCurse}>Give up (+15 min)</button>
+          </div>
+        </div>
+      )}
+      {curseCamOpen && activeCurse?.kind === 'scavenger' && embedKey && state.seekerPos && (
+        <CurseCamera
+          embedKey={embedKey}
+          start={{ lat: state.seekerPos.lat, lng: state.seekerPos.lng }}
+          curse={activeCurse}
+          onSubmit={submitCurseProof}
+          onGiveUp={giveUpCurse}
+          onClose={() => setCurseCamOpen(false)}
+        />
       )}
       {tutorialMode && state && <Tutorial state={state} network={network} onFinish={finishTutorial} />}
       {toast && <div className="toast">{toast}</div>}
@@ -319,11 +348,12 @@ function Board({ state, network, theme, setTheme }) {
   );
 }
 
-function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, onTutorial, onMaker, onGallery }) {
+function Home({ flash, user, accounts, aiEnabled, onAuthed, onLogout, onCareer, onBoard, onTutorial, onMaker, onGallery }) {
   const [name, setName] = useState(() => user || '');
   const [code, setCode] = useState('');
   const [cities, setCities] = useState([]);
   const [cityId, setCityId] = useState('sf');
+  const [expert, setExpert] = useState(false); // expert mode: the Phantom curses you
   const [showHelp, setShowHelp] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => {
     try { return !localStorage.getItem('ths-seen-help'); } catch { return false; }
@@ -391,6 +421,18 @@ function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, on
               </div>
             </div>
             <div className="field">
+              <label>Expert Mode {aiEnabled ? '' : '(needs AI — unavailable)'}</label>
+              <button
+                className={`expert-toggle ${expert ? 'on' : 'ghost'}`}
+                disabled={!aiEnabled}
+                onClick={() => setExpert((v) => !v)}
+                title="The Phantom draws a deck of curses & time penalties and plays them on you. Scavenger curses make you find things in Street View — an AI checks your photo."
+              >
+                <span className="mt-icon">⚡</span>
+                <span>{expert ? 'Expert Mode: ON — the Phantom will curse you' : 'Expert Mode: off'}</span>
+              </button>
+            </div>
+            <div className="field">
               <label>Join a friend's game</label>
               <div className="row">
                 <input
@@ -406,10 +448,10 @@ function Home({ flash, user, accounts, onAuthed, onLogout, onCareer, onBoard, on
           <div className="home-modes">
             <label className="modes-label">Choose a mode</label>
             <div className="mode-grid">
-              <button className="mode-tile solo" onClick={() => go('createSolo', { name, cityId })}>
+              <button className="mode-tile solo" onClick={() => go('createSolo', { name, cityId, expert })}>
                 <span className="mt-icon">🕵️</span>
-                <span className="mt-name">Hunt the Phantom</span>
-                <span className="mt-sub">Solo · chase an AI hider</span>
+                <span className="mt-name">Hunt the Phantom{expert ? ' ⚡' : ''}</span>
+                <span className="mt-sub">{expert ? 'Expert · dodge the curses' : 'Solo · chase an AI hider'}</span>
               </button>
               <button className="mode-tile career" onClick={onCareer}>
                 <span className="mt-icon">🎖</span>
@@ -841,6 +883,88 @@ function HiderCamera({ embedKey, center, instructions, onCapture, onCancel, onUp
           <div className="sv-pano-wrap">
             <div ref={elRef} className="sv-pano" />
             <div className="sv-warning" style={{ background: 'rgba(11,13,17,.72)' }}>Drag to aim · scroll to zoom · the seeker gets exactly this view</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Expert Mode: the cursed seeker looks around Street View for the thing the
+// Phantom named, then submits the view for the AI to judge. Unlike the hider's
+// camera, this one lets you walk (clickToGo) to go find it.
+function CurseCamera({ embedKey, start, curse, onSubmit, onGiveUp, onClose }) {
+  const elRef = useRef(null);
+  const panoRef = useRef(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); // { ok, text }
+
+  useEffect(() => {
+    let cancelled = false;
+    window.gm_authFailure = () => { if (!cancelled) setError(true); };
+    loadGoogleMaps(embedKey).then((maps) => {
+      if (cancelled || !elRef.current) return;
+      panoRef.current = new maps.StreetViewPanorama(elRef.current, {
+        position: { lat: start.lat, lng: start.lng },
+        pov: { heading: 0, pitch: 0 }, zoom: 1,
+        addressControl: false, fullscreenControl: false, motionTracking: false,
+        enableCloseButton: false, clickToGo: true, linksControl: true, showRoadLabels: true,
+      });
+    }).catch(() => { if (!cancelled) setError(true); });
+    return () => { cancelled = true; };
+  }, [embedKey, start.lat, start.lng]);
+
+  const submit = async () => {
+    const pano = panoRef.current;
+    if (!pano) return;
+    const pos = pano.getPosition?.();
+    const lat = pos?.lat?.() ?? start.lat;
+    const lng = pos?.lng?.() ?? start.lng;
+    const pov = pano.getPov() || { heading: 0, pitch: 0 };
+    const zoom = pano.getZoom?.() ?? 1;
+    const fov = Math.max(20, Math.min(120, 180 / Math.pow(2, zoom)));
+    setBusy(true); setMsg(null);
+    const r = await onSubmit({ lat, lng, heading: pov.heading, pitch: pov.pitch, fov });
+    setBusy(false);
+    if (!r || r.error) { setMsg({ ok: false, text: r?.error || 'Check failed — try again.' }); return; }
+    if (r.pass) { setMsg({ ok: true, text: `Found it! ${r.reason || ''}`.trim() }); setTimeout(onClose, 1300); }
+    else setMsg({ ok: false, text: r.reason ? `Not spotted — ${r.reason}` : 'Not spotted — keep looking.' });
+  };
+
+  if (error) {
+    return (
+      <div className="sv-overlay">
+        <div className="sv-frame">
+          <div className="sv-bar">
+            <span>The in-app view needs the Maps JavaScript API on your key.</span>
+            <div className="sv-actions">
+              <button className="small ghost" onClick={onGiveUp}>Give up (+15 min)</button>
+              <button className="small" onClick={onClose}>Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sv-overlay">
+      <div className="sv-frame">
+        <div className="sv-bar">
+          <span>⚡ {curse.find}</span>
+          <div className="sv-actions">
+            <button className="small" disabled={busy} onClick={submit}>{busy ? 'Checking…' : '📸 Submit this view'}</button>
+            <button className="small ghost" disabled={busy} onClick={onGiveUp}>Give up (+15 min)</button>
+            <button className="small ghost" onClick={onClose}>Close</button>
+          </div>
+        </div>
+        <div className="sv-body">
+          <div className="sv-pano-wrap">
+            <div ref={elRef} className="sv-pano" />
+            {msg
+              ? <div className="sv-warning" style={{ background: msg.ok ? 'rgba(22,120,60,.88)' : 'rgba(150,40,40,.88)' }}>{msg.text}</div>
+              : <div className="sv-warning" style={{ background: 'rgba(11,13,17,.72)' }}>Walk and look around to find it · aim · submit</div>}
           </div>
         </div>
       </div>

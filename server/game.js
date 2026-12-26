@@ -2,6 +2,8 @@
 // hider's true pin — the hider can't lie, the seekers can't peek.
 
 const { getCity, DEFAULT_CITY, haversineMeters } = require('./stations');
+const curses = require('./curses');
+const ai = require('./ai');
 
 // The city for a given game (custom maps carry their built city on the game)
 const cityOf = (game) => game.customCity || getCity(game.cityId);
@@ -11,6 +13,7 @@ const RULES = {
   WIN_RADIUS_METERS: 15,   // pin-drop accuracy required to find the hider
   CLOSE_RADIUS_METERS: 100, // wrong guesses inside this get a "close" hint
   WRONG_GUESS_PENALTY_MINS: 10,
+  CURSE_GIVEUP_MINS: 15,    // time penalty for abandoning a scavenger curse
   STARTING_COINS: 15,
   RIDE_COIN_RATE: 0.6,  // coins earned per minute of riding (longer trips pay more)
   MIN_RIDE_COINS: 3,    // even a one-stop hop is worth this much
@@ -168,12 +171,16 @@ function hiderDistFrom(game, pos) {
 
 // --- Solo mode: an AI hider ("The Phantom") picks a spot and sends one photo ---
 
-function createSoloGame(hostId, hostName, photoAvailable, cityId = DEFAULT_CITY, study = false, bonusCoins = 0, customCity = null) {
+function createSoloGame(hostId, hostName, photoAvailable, cityId = DEFAULT_CITY, study = false, bonusCoins = 0, customCity = null, expert = false, curseIds = null) {
   const g = createGame(hostId, hostName, cityId, customCity);
   g.solo = true;
   g.study = !!study; // study mode: riding pays nothing; you earn coins by quizzing yourself
   g.photoAvailable = !!photoAvailable;
   g.photoUsed = false;
+  // Expert Mode: the Phantom draws & plays curses on the seeker.
+  g.expert = !!expert;
+  g.curseIds = Array.isArray(curseIds) ? curseIds : null; // null = all scavenger curses
+  g.activeCurse = null; // { kind:'scavenger', id, name, find, check, attempts }
   // career-mode perks can grant a starting-coin head start (0 in normal play)
   const bonus = Math.max(0, Math.min(30, Math.floor(Number(bonusCoins) || 0)));
   if (bonus) g.coins += bonus;
@@ -347,6 +354,66 @@ async function capturePhoto(game, key, pov = {}) {
   }
 }
 
+// ---- Expert Mode: the Phantom's deck of curses -------------------------------
+
+// Called after the seekers ask a question (solo expert games only). The Phantom
+// may play a card: a scavenger curse (blocks asking until cleared), or an
+// instant time/coin penalty. `closingIn` guarantees a play when they're hot.
+function maybePlayCurse(game, closingIn = false) {
+  if (!game.expert || !game.solo || game.phase !== 'seeking') return;
+  if (game.activeCurse) return;                 // one curse at a time
+  if (!closingIn && Math.random() > 0.35) return; // otherwise ~1 in 3 asks
+
+  const card = curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled });
+  if (!card) return;
+
+  if (card.kind === 'scavenger') {
+    game.activeCurse = { kind: 'scavenger', id: card.id, name: card.name, find: card.find, check: card.check, attempts: 0 };
+    game.feed.push({
+      kind: 'curse', clock: game.clock,
+      text: `⚡ The Phantom curses you: ${card.find} You can't ask or guess until you do.`,
+      curse: { name: card.name, find: card.find },
+    });
+  } else if (card.kind === 'time') {
+    game.clock += card.minutes;
+    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ ${card.text}` });
+  } else if (card.kind === 'coins') {
+    game.coins = Math.max(0, game.coins - card.amount);
+    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ ${card.text}` });
+  }
+}
+
+// Seeker submits a Street View view as proof — the AI judges it.
+async function curseProof(game, key, pov = {}) {
+  const c = game.activeCurse;
+  if (!c || c.kind !== 'scavenger') return { error: 'You are not cursed right now' };
+  if (!ai.enabled) return { error: 'The AI checker is not configured on this server' };
+  if (!key) return { error: 'Street View is not configured on this server' };
+  const lat = Number(pov.lat), lng = Number(pov.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { error: 'No Street View position to check' };
+  const shot = await fetchStreetViewImage(key, lat, lng, pov);
+  if (shot.error) return shot;
+  c.attempts = (c.attempts || 0) + 1;
+  const verdict = await ai.checkScavenger(shot.img, c.find, c.check);
+  if (verdict.error) return verdict;
+  if (verdict.pass) {
+    game.feed.push({ kind: 'system', clock: game.clock, text: `✅ Curse lifted — found ${c.name.toLowerCase()}. ${verdict.reason || ''}`.trim() });
+    game.activeCurse = null;
+    return { ok: true, pass: true, reason: verdict.reason };
+  }
+  return { ok: true, pass: false, reason: verdict.reason || 'Not spotted — keep looking.' };
+}
+
+// Give up a scavenger curse: it lifts, but the clock jumps.
+function giveUpCurse(game) {
+  const c = game.activeCurse;
+  if (!c || c.kind !== 'scavenger') return { error: 'You are not cursed right now' };
+  game.clock += RULES.CURSE_GIVEUP_MINS;
+  game.feed.push({ kind: 'system', clock: game.clock, text: `Gave up the curse (${c.name.toLowerCase()}) — +${RULES.CURSE_GIVEUP_MINS} min.` });
+  game.activeCurse = null;
+  return { ok: true };
+}
+
 // Lobby-only game options (host sets them before start)
 function setOptions(game, opts = {}) {
   if (game.phase !== 'lobby') return { error: 'Options are locked once the game starts' };
@@ -502,6 +569,8 @@ function walk(game, lat, lng) {
 }
 
 function ask(game, type, params = {}) {
+  if (game.activeCurse?.kind === 'scavenger')
+    return { error: `You're cursed — ${game.activeCurse.find} Clear it before asking again.` };
   const def = QUESTION_DEFS[type];
   if (!def) return { error: 'Unknown question type' };
 
@@ -645,6 +714,8 @@ function photoReply(game, img) {
 }
 
 function guess(game, lat, lng) {
+  if (game.activeCurse?.kind === 'scavenger')
+    return { error: `You're cursed — ${game.activeCurse.find} Clear it before you can tag.` };
   // you have to actually walk to the hider — pins only drop near where you stand
   const pos = seekerPos(game);
   const reach = haversineMeters(pos.lat, pos.lng, lat, lng);
@@ -696,6 +767,10 @@ function viewFor(game, playerId) {
     study: game.study || false,
     photoAvailable: game.photoAvailable || false,
     photoUsed: game.photoUsed || false,
+    expert: game.expert || false,
+    activeCurse: game.activeCurse
+      ? { kind: game.activeCurse.kind, name: game.activeCurse.name, find: game.activeCurse.find, attempts: game.activeCurse.attempts || 0 }
+      : null,
     winner: game.winner,
     rules: { ...RULES, WIN_RADIUS_METERS: game.winRadius },
   };
@@ -723,4 +798,5 @@ module.exports = {
   createGame, setOptions, setHider, move, walk, ask, guess, photoReply, capturePhoto, viewFor,
   board, disembark, linesAt, alongLineMins,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, pickSoloSpot, earnStudy,
+  maybePlayCurse, curseProof, giveUpCurse,
 };

@@ -454,3 +454,57 @@ input[type='text']:focus, input[type='password']:focus { border-color: var(--amb
   .center-stage { padding: 12px; }
 }
 @media (max-width: 520px) { .mode-grid { grid-template-columns: 1fr; } }
+
+/* ---- Expert Mode: curse banner + toggle ---- */
+.expert-toggle {
+  width: 100%;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; text-align: left;
+  border: 2px solid var(--edge); border-radius: 10px;
+  background: var(--panel); color: var(--bone);
+  font-weight: 700; cursor: pointer;
+}
+.expert-toggle .mt-icon { font-size: 18px; }
+.expert-toggle.on {
+  background: #121417; color: #fff; border-color: #121417;
+}
+.expert-toggle.on .mt-icon { filter: drop-shadow(0 0 6px var(--line-amber)); }
+.expert-toggle:disabled { opacity: .5; cursor: not-allowed; }
+
+.curse-banner {
+  position: fixed; left: 50%; top: 10px; transform: translateX(-50%);
+  z-index: 1400; width: min(640px, 94vw);
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 16px; border-radius: 12px;
+  background: #121417; color: #fff;
+  border: 2px solid var(--line-amber);
+  box-shadow: 0 10px 34px rgba(0,0,0,.4);
+  animation: cursePulse 2.4s ease-in-out infinite;
+}
+@keyframes cursePulse {
+  0%, 100% { box-shadow: 0 10px 34px rgba(0,0,0,.4), 0 0 0 0 rgba(232,164,0,.5); }
+  50%      { box-shadow: 0 10px 34px rgba(0,0,0,.4), 0 0 0 6px rgba(232,164,0,0); }
+}
+.curse-banner .curse-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
+.curse-banner .curse-text b { color: var(--line-amber); font-family: var(--display); letter-spacing: .04em; }
+.curse-banner .curse-text span { font-size: 13px; color: #d8dce2; }
+.curse-banner .curse-actions { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 560px) {
+  .curse-banner { flex-direction: column; align-items: stretch; }
+  .curse-banner .curse-actions { justify-content: flex-end; }
+}
+
+/* ---- Map Maker: Expert curse picker ---- */
+.mm-expert { margin-top: 10px; }
+.mm-curse-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.mm-curse {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 8px; border: 1px solid var(--edge); border-radius: 7px;
+  font-size: 12px; cursor: pointer; background: var(--panel); color: var(--muted);
+}
+.mm-curse.on { color: var(--bone); border-color: #121417; }
+.mm-curse input { margin: 0; }
+.mm-tier { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.mm-tier-easy { background: var(--line-green); }
+.mm-tier-medium { background: var(--line-amber); }
+.mm-tier-hard { background: var(--line-red); }

@@ -8,6 +8,7 @@ const {
   createGame, setOptions, setHider, move, walk, ask, guess, photoReply, capturePhoto, viewFor, PHOTO_KINDS,
   board, disembark,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, matchCategoriesFor, earnStudy,
+  maybePlayCurse, curseProof, giveUpCurse,
 } = require('./game');
 const db = require('./db');
 const auth = require('./auth');
@@ -36,6 +37,11 @@ const dist = path.join(__dirname, '..', 'client', 'dist');
 app.use(express.static(dist));
 // Client config (no secrets beyond the browser-safe embed key)
 app.get('/config', (_req, res) => res.json({ embedKey: EMBED_KEY, accounts: db.enabled, voices: tts.enabled, ai: !!ANTHROPIC_KEY }));
+// Expert Mode scavenger-curse catalog (for the Map Maker curse picker).
+const curses = require('./curses');
+app.get('/curses', (_req, res) => res.json({
+  scavenger: curses.SCAVENGER.map((c) => ({ id: c.id, name: c.name, tier: c.tier, find: c.find })),
+}));
 tts.mount(app);
 
 // ---- Accounts (username + password) ------------------------------------
@@ -220,7 +226,7 @@ io.on('connection', (socket) => {
     broadcast(g);
   });
 
-  socket.on('createSolo', async ({ name, cityId, study, bonusCoins, tutorial, map }, cb) => {
+  socket.on('createSolo', async ({ name, cityId, study, bonusCoins, tutorial, map, expert, curseIds }, cb) => {
     if (games.size >= MAX_ROOMS) return cb({ error: 'Server is full — try again in a bit' });
     playerId = socket.id;
     socketsByPlayer.set(playerId, socket);
@@ -229,9 +235,13 @@ io.on('connection', (socket) => {
       try { customCity = buildCustomCity(map); }
       catch (e) { return cb({ error: `Map problem: ${e.message}` }); }
     }
+    // Expert Mode needs the AI checker for scavenger curses; a custom map can
+    // carry its own allowed-curse list.
+    const useExpert = !!expert && !tutorial;
+    const scavIds = Array.isArray(curseIds) ? curseIds : (map && Array.isArray(map.curses) ? map.curses : null);
     const g = createSoloGame(
       playerId, (name || 'Seeker').slice(0, 20), !!STREET_VIEW_KEY,
-      customCity ? 'custom' : cityId, !!study, bonusCoins, customCity
+      customCity ? 'custom' : cityId, !!study, bonusCoins, customCity, useExpert, scavIds
     );
     games.set(g.code, g);
     gameCode = g.code;
@@ -364,6 +374,32 @@ io.on('connection', (socket) => {
     if (me?.role !== 'seeker') return cb?.({ error: 'Only seekers can ask' });
     // solo games: the AI hider answers photo requests itself (one per request)
     const r = g.solo && type === 'photo' ? await soloPhoto(g, STREET_VIEW_KEY, params?.kind) : ask(g, type, params);
+    // Expert Mode: after a real question, the Phantom may play a curse — and
+    // reliably does once the seekers have the zone locked (they're closing in).
+    if (r.ok && g.expert && g.solo && type !== 'photo') maybePlayCurse(g, !!g.stationConfirmed);
+    cb?.(r);
+    if (r.ok) broadcast(g);
+  });
+
+  // Expert Mode: seeker submits a Street View view as proof; the AI judges it.
+  socket.on('curseProof', async ({ lat, lng, heading, pitch, fov }, cb) => {
+    const g = game();
+    if (!g) return cb?.(GONE);
+    if (g.phase !== 'seeking') return cb?.({ error: 'The game is not in the seeking phase' });
+    const me = g.players.find((p) => p.id === playerId);
+    if (me?.role !== 'seeker') return cb?.({ error: 'Only seekers clear curses' });
+    const r = await curseProof(g, STREET_VIEW_KEY, { lat, lng, heading, pitch, fov });
+    cb?.(r);
+    if (r.ok) broadcast(g);
+  });
+
+  socket.on('giveUpCurse', (_data, cb) => {
+    const g = game();
+    if (!g) return cb?.(GONE);
+    if (g.phase !== 'seeking') return cb?.({ error: 'The game is not in the seeking phase' });
+    const me = g.players.find((p) => p.id === playerId);
+    if (me?.role !== 'seeker') return cb?.({ error: 'Only seekers clear curses' });
+    const r = giveUpCurse(g);
     cb?.(r);
     if (r.ok) broadcast(g);
   });

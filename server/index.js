@@ -144,14 +144,24 @@ app.get('/maps/public/:id', h(async (req, res) => {
 
 // City list for the picker, and per-city network for the map
 app.get('/cities', (_req, res) => res.json(listCities()));
-app.get('/network/:cityId', (req, res) => {
-  const c = getCity(req.params.cityId);
-  res.json({
+// The client "network" shape for a built city (real or custom).
+function networkOf(c) {
+  return {
     id: c.id, name: c.name, center: c.center, zoom: c.zoom, vehicle: c.vehicle,
     startStation: c.startStation, stations: c.stations, lines: c.lines,
-    pois: c.pois, matchCategories: matchCategoriesFor(c),
+    pois: c.pois || [], matchCategories: matchCategoriesFor(c),
     photoKinds: PHOTO_KINDS,
-  });
+  };
+}
+app.get('/network/:cityId', (req, res) => {
+  res.json(networkOf(getCity(req.params.cityId)));
+});
+// A room's network by code — the only way joiners of a custom game can load
+// its map (its city isn't in the public city list).
+app.get('/room/:code/network', (req, res) => {
+  const g = games.get(String(req.params.code || '').toUpperCase());
+  if (!g) return res.status(404).json({ error: 'Room not found' });
+  res.json(networkOf(g.customCity || getCity(g.cityId)));
 });
 
 const games = new Map(); // code -> game
@@ -191,11 +201,16 @@ io.on('connection', (socket) => {
 
   const game = () => games.get(gameCode);
 
-  socket.on('create', ({ name, cityId }, cb) => {
+  socket.on('create', ({ name, cityId, map }, cb) => {
     if (games.size >= MAX_ROOMS) return cb({ error: 'Server is full — try again in a bit' });
     playerId = socket.id;
     socketsByPlayer.set(playerId, socket);
-    const g = createGame(playerId, (name || 'Host').slice(0, 20), cityId);
+    let customCity = null;
+    if (map) {
+      try { customCity = buildCustomCity(map); }
+      catch (e) { return cb({ error: `Map problem: ${e.message}` }); }
+    }
+    const g = createGame(playerId, (name || 'Host').slice(0, 20), customCity ? 'custom' : cityId, customCity);
     games.set(g.code, g);
     gameCode = g.code;
     cb({ ok: true, code: g.code });

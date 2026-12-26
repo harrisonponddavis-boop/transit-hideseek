@@ -10,7 +10,7 @@ const LINE_COLORS = ['#e2231a', '#0077c8', '#009b3a', '#f9a01b', '#7a3fbf', '#00
 
 // A player-made transit map: draw an area, drop stations, connect them into
 // lines, then save it or play a solo hunt on it.
-export default function MapMaker({ user, accounts, onPlay, onExit }) {
+export default function MapMaker({ user, accounts, onPlay, onHost, onExit }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
@@ -333,9 +333,11 @@ export default function MapMaker({ user, accounts, onPlay, onExit }) {
         </div>
 
         <div className="mm-actions">
-          <button style={{ flex: 1 }} disabled={!canPlay} onClick={() => onPlay(buildDef())}>▶ Play this map</button>
+          <button style={{ flex: 1 }} disabled={!canPlay} onClick={() => onPlay(buildDef())}>▶ Play solo</button>
+          <button className="ghost" style={{ flex: 1 }} disabled={!canPlay} onClick={() => onHost(buildDef())}>🏠 Host</button>
           <button className="ghost" disabled={busy} onClick={doSave}>{editingId ? 'Update' : 'Save'}</button>
         </div>
+        <p className="hint" style={{ marginTop: 4 }}>Host opens a room on this map — friends join with the code from any device.</p>
         {!user && accounts && <p className="hint" style={{ marginTop: 6 }}>Sign in on the home screen to save your maps.</p>}
 
         {myMaps.length > 0 && (
@@ -346,6 +348,7 @@ export default function MapMaker({ user, accounts, onPlay, onExit }) {
                 <div className="mm-row">
                   <span className="mm-name-input" style={{ flex: 1 }}>{m.name}{m.isPublic && <span className="mm-badge">Shared</span>}</span>
                   <button className="ghost small" onClick={() => onPlay(m.def)}>Play</button>
+                  <button className="ghost small" onClick={() => onHost(m.def)}>Host</button>
                   <button className="ghost small" onClick={() => loadMap(m)}>Edit</button>
                   <button className="ghost small" onClick={() => removeMap(m.id)}>✕</button>
                 </div>

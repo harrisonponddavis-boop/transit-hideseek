@@ -157,6 +157,14 @@ export default function App() {
     const r = await send('createSolo', { name: user || 'Seeker', map: def });
     if (r?.error) { flash(r.error); setState(null); setNetwork(null); }
   };
+  // Host a multiplayer room on a player-made map: set the network locally so
+  // the host sees it immediately, then open the room (friends join by code).
+  const hostCustomMap = async (def) => {
+    setNetwork(buildCustomNetwork(def));
+    setMakerMode(false);
+    const r = await send('create', { name: user || 'Host', map: def });
+    if (r?.error) { flash(r.error); setNetwork(null); }
+  };
   // Play a shared map by its id (from the gallery or a "…/?map=<id>" link).
   const playPublicMap = async (id) => {
     const m = await getPublicMap(id);
@@ -201,15 +209,25 @@ export default function App() {
 
   // load the right city's network whenever the game's city is known/changes
   const cityId = state?.cityId;
+  const roomCode = state?.code;
   useEffect(() => {
-    if (!cityId || cityId === 'custom') return; // custom maps set network locally
+    if (!cityId) return;
     let alive = true;
+    if (cityId === 'custom') {
+      // Custom map: the host already has the network locally. A joiner doesn't,
+      // so pull it from the room (its city isn't in the public city list).
+      if (!network && roomCode) {
+        fetch(`/room/${roomCode}/network`).then((r) => r.json()).then((n) => alive && n && !n.error && setNetwork(n));
+      }
+      return () => { alive = false; };
+    }
     fetch(`/network/${cityId}`).then((r) => r.json()).then((n) => alive && setNetwork(n));
     return () => { alive = false; };
-  }, [cityId]);
+  }, [cityId, roomCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    // 'satellite' is a map-only style; the overall UI skin stays dark under it.
+    document.documentElement.dataset.theme = theme === 'satellite' ? 'dark' : theme;
     localStorage.setItem('ths-map-theme', theme);
     // once we've pulled the account down, keep the server copy of the theme in step
     if (syncedRef.current && isSignedIn()) saveMyData({ prefs: { mapTheme: theme } });
@@ -244,7 +262,7 @@ export default function App() {
   const seekerSeeking = state && state.phase === 'seeking' && state.you.role === 'seeker';
 
   let view, immersiveActive = false;
-  if (!state && makerMode) view = <MapMaker user={user} accounts={accounts} onPlay={playCustomMap} onExit={() => setMakerMode(false)} />;
+  if (!state && makerMode) view = <MapMaker user={user} accounts={accounts} onPlay={playCustomMap} onHost={hostCustomMap} onExit={() => setMakerMode(false)} />;
   else if (!state && galleryMode) view = <Gallery onPlay={playCustomMap} onExit={() => setGalleryMode(false)} />;
   else if (!state && careerMode) view = <CareerHub career={career} commit={commitCareer} onPlayJob={playJob} onFreeRoam={playFreeRoam} onExit={() => setCareerMode(false)} />;
   else if (!state && boardMode) view = <Leaderboard user={user} onExit={() => setBoardMode(false)} />;
@@ -292,8 +310,8 @@ function Board({ state, network, theme, setTheme }) {
           </>
         )}
         {state && <div><span className="lbl">Room</span><b>{state.code}</b></div>}
-        <button className="ghost small" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          {theme === 'dark' ? '☀ Day maps' : '☾ Night maps'}
+        <button className="ghost small" onClick={() => setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'satellite' : 'light')}>
+          {theme === 'light' ? '☾ Night maps' : theme === 'dark' ? '🛰 Satellite' : '☀ Day maps'}
         </button>
       </div>
     </header>

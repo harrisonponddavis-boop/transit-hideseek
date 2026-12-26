@@ -8,15 +8,18 @@ import { currentDotColor as dotColor } from './career';
 const TILE_URLS = {
   dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
   light: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 };
 // streets + labels overlay (sits under the transit lines) for map context
 const REF_URLS = {
   dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
   light: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
 };
 const MARKER_COLORS = {
   dark: { stroke: '#e8e4d8', fill: '#0b0d11' },
   light: { stroke: '#23252b', fill: '#ffffff' },
+  satellite: { stroke: '#ffffff', fill: '#0b0d11' },
 };
 // Two tones: a faint wash for "outside any station's zone" (unlikely but not
 // ruled out by a question), and a heavy shade for areas a question has

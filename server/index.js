@@ -5,7 +5,7 @@ const { Server } = require('socket.io');
 
 const { getCity, listCities, buildCustomCity } = require('./stations');
 const {
-  createGame, setOptions, setHider, move, walk, ask, guess, photoReply, viewFor, PHOTO_KINDS,
+  createGame, setOptions, setHider, move, walk, ask, guess, photoReply, capturePhoto, viewFor, PHOTO_KINDS,
   board, disembark,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, matchCategoriesFor, earnStudy,
 } = require('./game');
@@ -359,8 +359,8 @@ io.on('connection', (socket) => {
     if (g.phase !== 'seeking') return cb?.({ error: 'The game is not in the seeking phase' });
     const me = g.players.find((p) => p.id === playerId);
     if (me?.role !== 'seeker') return cb?.({ error: 'Only seekers can ask' });
-    // solo games: the AI hider answers photo requests itself, one per game
-    const r = g.solo && type === 'photo' ? await soloPhoto(g, STREET_VIEW_KEY) : ask(g, type, params);
+    // solo games: the AI hider answers photo requests itself (one per request)
+    const r = g.solo && type === 'photo' ? await soloPhoto(g, STREET_VIEW_KEY, params?.kind) : ask(g, type, params);
     cb?.(r);
     if (r.ok) broadcast(g);
   });
@@ -372,6 +372,19 @@ io.on('connection', (socket) => {
     const me = g.players.find((p) => p.id === playerId);
     if (me?.role !== 'hider') return cb?.({ error: 'Only the hider sends photos' });
     const r = photoReply(g, img);
+    cb?.(r);
+    if (r.ok) broadcast(g);
+  });
+
+  // Hider answers a photo request from the in-app Street View: the client sends
+  // the angle it's aiming and we grab the Static image at the hider's spot.
+  socket.on('photoCapture', async ({ heading, pitch, fov }, cb) => {
+    const g = game();
+    if (!g) return cb?.(GONE);
+    if (g.phase !== 'seeking') return cb?.({ error: 'The game is not in the seeking phase' });
+    const me = g.players.find((p) => p.id === playerId);
+    if (me?.role !== 'hider') return cb?.({ error: 'Only the hider sends photos' });
+    const r = await capturePhoto(g, STREET_VIEW_KEY, { heading, pitch, fov });
     cb?.(r);
     if (r.ok) broadcast(g);
   });

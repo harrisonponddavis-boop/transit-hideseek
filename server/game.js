@@ -267,39 +267,82 @@ function placeTutorialHider(game) {
   return r;
 }
 
-// The one photo per game: a real Street View image of the hiding spot
-async function soloPhoto(game, key) {
-  if (!key) return { error: 'Photos are not configured on this server' };
-  if (game.photoUsed) return { error: 'The Phantom only sends one photo per game' };
-  if (game.coins < SOLO.PHOTO_COST)
-    return { error: `Not enough coins (need ${SOLO.PHOTO_COST}, have ${game.coins})` };
-  const heading = Math.floor(Math.random() * 360);
+// A default camera angle for each photo kind — so an AI photo (and the fallback
+// when a human hider doesn't aim) actually matches what was asked for.
+function povForKind(kind) {
+  switch (kind) {
+    case 'sky':     return { heading: Math.floor(Math.random() * 360), pitch: 75, fov: 90 };
+    case 'tallest': return { heading: Math.floor(Math.random() * 360), pitch: 15, fov: 80 };
+    case 'north':   return { heading: 0,  pitch: 0, fov: 90 };
+    case 'street':  return { heading: Math.floor(Math.random() * 360), pitch: 0, fov: 70 };
+    default:        return { heading: Math.floor(Math.random() * 360), pitch: 0, fov: 90 };
+  }
+}
+
+// Fetch one real Street View Static image at a spot/angle as a data URL.
+async function fetchStreetViewImage(key, lat, lng, { heading = 0, pitch = 0, fov = 90 } = {}) {
+  const h = ((Math.round(heading) % 360) + 360) % 360;
+  const p = Math.max(-90, Math.min(90, Math.round(pitch)));
+  const f = Math.max(20, Math.min(120, Math.round(fov)));
   const url =
     `https://maps.googleapis.com/maps/api/streetview?size=640x400` +
-    `&location=${game.hider.lat},${game.hider.lng}&heading=${heading}&fov=90&pitch=0&key=${key}`;
+    `&location=${lat},${lng}&heading=${h}&fov=${f}&pitch=${p}&key=${key}`;
+  const res = await fetch(url);
+  const ctype = res.headers.get('content-type') || '';
+  // Google returns its rejection reason as text/plain (billing off, API not
+  // enabled, key restricted, etc.) — log it so the failure isn't a mystery
+  if (!res.ok || !ctype.startsWith('image/')) {
+    const body = await res.text().catch(() => '');
+    console.error(`[streetview] ${res.status} ${ctype} :: ${body.slice(0, 300)}`);
+    return { error: `Street View refused: ${body.slice(0, 120) || res.status}` };
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  return { img: `data:image/jpeg;base64,${buf.toString('base64')}` };
+}
+
+// Solo: the AI hider answers a photo request with a real Street View image of
+// its spot, aimed to match the kind that was asked for. Charged per photo —
+// no longer capped at one, so seekers can buy several angles.
+async function soloPhoto(game, key, kind) {
+  if (!key) return { error: 'Photos are not configured on this server' };
+  const def = PHOTO_KINDS[kind] || null;
+  const cost = def ? def.cost : SOLO.PHOTO_COST;
+  if (game.coins < cost)
+    return { error: `Not enough coins (need ${cost}, have ${game.coins})` };
   try {
-    const res = await fetch(url);
-    const ctype = res.headers.get('content-type') || '';
-    // Google returns its rejection reason as text/plain (billing off, API not
-    // enabled, key restricted, etc.) — log it so the failure isn't a mystery
-    if (!res.ok || !ctype.startsWith('image/')) {
-      const body = await res.text().catch(() => '');
-      console.error(`[streetview] ${res.status} ${ctype} :: ${body.slice(0, 300)}`);
-      return { error: `Street View refused: ${body.slice(0, 120) || res.status}` };
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    const img = `data:image/jpeg;base64,${buf.toString('base64')}`;
-    game.photoUsed = true;
-    game.coins -= SOLO.PHOTO_COST;
+    const r = await fetchStreetViewImage(key, game.hider.lat, game.hider.lng, povForKind(kind));
+    if (r.error) return r;
+    game.coins -= cost;
+    game.photoUsed = true; // marks "a photo has been taken" (tutorial step, HUD) — no longer a cap
+    const label = def ? `The Phantom's photo: ${def.label}` : "The Phantom's photo";
     game.feed.push({
       kind: 'question', clock: game.clock, type: 'photo',
-      label: "The Phantom's one photo", answer: 'PHOTO DELIVERED',
-      cost: SOLO.PHOTO_COST, img,
-      text: "The Phantom's one photo — delivered",
+      label, answer: 'PHOTO DELIVERED', cost, img: r.img,
+      text: `${label} — delivered`,
     });
     return { ok: true };
   } catch (e) {
     console.error('[streetview] fetch threw:', e.message);
+    return { error: 'Street View photo failed — try again' };
+  }
+}
+
+// A human hider answers a pending photo request straight from the in-app Street
+// View: the client sends the angle it's aiming, we grab the matching Static
+// image at the hider's real spot. No leaving the game, no manual upload.
+async function capturePhoto(game, key, pov = {}) {
+  if (!key) return { error: 'Auto-photo is not configured on this server' };
+  if (!game.pendingPhoto) return { error: 'No photo has been requested' };
+  if (!game.hider) return { error: 'No hider location yet' };
+  try {
+    const r = await fetchStreetViewImage(key, game.hider.lat, game.hider.lng, pov);
+    if (r.error) return r;
+    const entry = game.feed[game.pendingPhoto.feedIndex];
+    if (entry) { entry.answer = 'PHOTO DELIVERED'; entry.img = r.img; }
+    game.pendingPhoto = null;
+    return { ok: true };
+  } catch (e) {
+    console.error('[streetview] capture threw:', e.message);
     return { error: 'Street View photo failed — try again' };
   }
 }
@@ -677,7 +720,7 @@ function viewFor(game, playerId) {
 
 module.exports = {
   RULES, QUESTION_DEFS, PHOTO_KINDS, SOLO, MATCH_CATEGORIES, matchCategoriesFor,
-  createGame, setOptions, setHider, move, walk, ask, guess, photoReply, viewFor,
+  createGame, setOptions, setHider, move, walk, ask, guess, photoReply, capturePhoto, viewFor,
   board, disembark, linesAt, alongLineMins,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, pickSoloSpot, earnStudy,
 };

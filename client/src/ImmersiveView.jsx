@@ -944,15 +944,10 @@ function buildChips(state, network, onSend) {
       disabled: coins < c.cost, send: send('matching', { category: c.id }) }));
   chips.push({ key: 'radar100', label: 'Radar 100m', cost: 7, disabled: coins < 7, send: send('radar', { radiusKm: 0.1 }) });
   chips.push({ key: 'radar250', label: 'Radar 250m', cost: 6, disabled: coins < 6, send: send('radar', { radiusKm: 0.25 }) });
-  if (state.solo) {
-    if (state.photoAvailable) {
-      chips.push({ key: 'photo', label: state.photoUsed ? '📷 Photo used' : '📷 The one photo', cost: 7,
-        disabled: coins < 7 || state.photoUsed, send: send('photo', {}) });
-    }
-  } else {
+  if (!state.solo || state.photoAvailable) {
     Object.entries(network?.photoKinds || {}).forEach(([kind, def]) =>
       chips.push({ key: `photo-${kind}`, label: `📷 ${def.label}`, cost: def.cost,
-        disabled: coins < def.cost || !!state.pendingPhoto, send: send('photo', { kind }) }));
+        disabled: coins < def.cost || (!state.solo && !!state.pendingPhoto), send: send('photo', { kind }) }));
   }
   return chips;
 }

@@ -15,6 +15,7 @@ import Leaderboard from './Leaderboard';
 import Tutorial from './Tutorial';
 import MapMaker from './MapMaker';
 import Gallery from './Gallery';
+import { loadGoogleMaps } from './maps-loader';
 import { getPublicMap } from './auth';
 import { buildCustomNetwork } from './custommap';
 import {
@@ -772,6 +773,81 @@ function compressImage(file) {
   });
 }
 
+// The hider's in-app camera: an interactive Street View locked to their hiding
+// spot. They aim it to match the request, then "Take the photo" captures that
+// exact angle server-side (Street View Static) — no leaving the game, no upload.
+function HiderCamera({ embedKey, center, instructions, onCapture, onCancel, onUploadFile }) {
+  const elRef = useRef(null);
+  const panoRef = useRef(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    window.gm_authFailure = () => { if (!cancelled) setError(true); };
+    loadGoogleMaps(embedKey).then((maps) => {
+      if (cancelled || !elRef.current) return;
+      panoRef.current = new maps.StreetViewPanorama(elRef.current, {
+        position: { lat: center.lat, lng: center.lng },
+        pov: { heading: 0, pitch: 0 }, zoom: 1,
+        addressControl: false, fullscreenControl: false, motionTracking: false,
+        enableCloseButton: false, clickToGo: false, linksControl: false, showRoadLabels: false,
+      });
+    }).catch(() => { if (!cancelled) setError(true); });
+    return () => { cancelled = true; };
+  }, [embedKey, center.lat, center.lng]);
+
+  const take = async () => {
+    const pano = panoRef.current;
+    if (!pano) return;
+    const pov = pano.getPov() || { heading: 0, pitch: 0 };
+    const zoom = pano.getZoom?.() ?? 1;
+    const fov = Math.max(20, Math.min(120, 180 / Math.pow(2, zoom))); // SV zoom → field of view
+    setBusy(true);
+    const r = await onCapture({ heading: pov.heading, pitch: pov.pitch, fov });
+    setBusy(false);
+    if (r?.ok) onCancel();
+  };
+
+  if (error) {
+    return (
+      <div className="sv-overlay">
+        <div className="sv-frame">
+          <div className="sv-bar">
+            <span>In-app camera needs the Maps JavaScript API on your key — upload a screenshot instead.</span>
+            <button className="small" onClick={onCancel}>Close ✕</button>
+          </div>
+          <div className="sv-fallback">
+            <a className="upload-btn" href={streetViewUrl(center.lat, center.lng)} target="_blank" rel="noreferrer">Open Street View ↗</a>
+            <label className="upload-btn">Upload screenshot
+              <input type="file" accept="image/*" hidden onChange={(e) => { onUploadFile(e.target.files[0]); e.target.value = ''; onCancel(); }} /></label>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="sv-overlay">
+      <div className="sv-frame">
+        <div className="sv-bar">
+          <span>📷 {instructions || 'Aim the view, then take the photo'}</span>
+          <div className="sv-actions">
+            <button className="small" disabled={busy} onClick={take}>{busy ? 'Sending…' : '📸 Take the photo'}</button>
+            <button className="small ghost" onClick={onCancel}>Cancel</button>
+          </div>
+        </div>
+        <div className="sv-body">
+          <div className="sv-pano-wrap">
+            <div ref={elRef} className="sv-pano" />
+            <div className="sv-warning" style={{ background: 'rgba(11,13,17,.72)' }}>Drag to aim · scroll to zoom · the seeker gets exactly this view</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Main game: seekers move/ask/guess; hider watches the hunt
 function GameBoard({ state, network, act, flash, theme, embedKey, onEnterImmersive }) {
   const isSeeker = state.you.role === 'seeker';
@@ -784,6 +860,7 @@ function GameBoard({ state, network, act, flash, theme, embedKey, onEnterImmersi
   const [preview, setPreview] = useState(null); // hover graphic for the map
   const [lightbox, setLightbox] = useState(null); // expanded feed photo
   const [svOpen, setSvOpen] = useState(false); // in-app Street View overlay
+  const [cameraOpen, setCameraOpen] = useState(false); // hider's in-app photo camera
   const [menuDismissed, setMenuDismissed] = useState(false); // end-game menu
   const feedRef = useRef(null);
   const hoverProps = (p) => ({ onMouseEnter: () => setPreview(p), onMouseLeave: () => setPreview(null) });
@@ -1013,26 +1090,19 @@ function GameBoard({ state, network, act, flash, theme, embedKey, onEnterImmersi
                   onClick={() => askQ('rightStation')}>
                   Right station? <span className="cost">4¢</span>
                 </button>
-                {state.solo ? (
-                  state.photoAvailable && (
-                    <button className="qbtn" disabled={state.coins < 7 || state.photoUsed}
-                      onClick={() => askQ('photo', {})}>
-                      📷 {state.photoUsed ? 'Photo used' : 'The one photo'} <span className="cost">7¢</span>
-                    </button>
-                  )
-                ) : (
+                {(!state.solo || state.photoAvailable) &&
                   Object.entries(network?.photoKinds || {}).map(([kind, def]) => (
-                    <button key={kind} className="qbtn" disabled={state.coins < def.cost || !!state.pendingPhoto}
+                    <button key={kind} className="qbtn"
+                      disabled={state.coins < def.cost || (!state.solo && !!state.pendingPhoto)}
                       onClick={() => askQ('photo', { kind })}>
                       📷 {def.label} <span className="cost">{def.cost}¢</span>
                     </button>
-                  ))
-                )}
+                  ))}
               </div>
               <p className="hint" style={{ marginTop: 8 }}>
                 {state.solo
                   ? state.photoAvailable
-                    ? 'The Phantom sends exactly one Street View photo of its spot per game. Spend it wisely.'
+                    ? 'The Phantom answers each request with a real Street View photo of its spot, aimed to match. Buy as many angles as your coins allow.'
                     : 'No photos in solo mode until a Street View key is set on the server.'
                   : state.pendingPhoto
                     ? 'Waiting for the hider to deliver your photo…'
@@ -1071,18 +1141,24 @@ function GameBoard({ state, network, act, flash, theme, embedKey, onEnterImmersi
               <div className="panel-section photo-request">
                 <h3>📷 Photo requested!</h3>
                 <p className="hint">{network?.photoKinds?.[state.pendingPhoto.kind]?.instructions}</p>
-                <p className="hint" style={{ margin: '8px 0' }}>
-                  <a href={streetViewUrl(state.hider.lat, state.hider.lng)} target="_blank" rel="noreferrer">
-                    Open your Street View ↗
-                  </a>{' '}
-                  then screenshot it.
+                <button className="upload-btn" style={{ marginTop: 8 }} onClick={() => setCameraOpen(true)}>
+                  📸 Take the photo in-app
+                </button>
+                <p className="hint" style={{ marginTop: 6 }}>
+                  Opens your Street View right here — aim it and tap once. No screenshots.
                 </p>
-                <label className="upload-btn">
-                  Upload screenshot
-                  <input type="file" accept="image/*" hidden
-                    onChange={(e) => { sendPhotoFile(e.target.files[0]); e.target.value = ''; }} />
-                </label>
-                <p className="hint" style={{ marginTop: 6 }}>…or just paste it here (⌘V)</p>
+                <details style={{ marginTop: 6 }}>
+                  <summary className="hint" style={{ cursor: 'pointer' }}>Upload a screenshot instead</summary>
+                  <label className="upload-btn" style={{ marginTop: 6 }}>
+                    Upload screenshot
+                    <input type="file" accept="image/*" hidden
+                      onChange={(e) => { sendPhotoFile(e.target.files[0]); e.target.value = ''; }} />
+                  </label>
+                  <p className="hint" style={{ marginTop: 6 }}>
+                    …or paste it here (⌘V), or{' '}
+                    <a href={streetViewUrl(state.hider.lat, state.hider.lng)} target="_blank" rel="noreferrer">open Street View ↗</a>.
+                  </p>
+                </details>
               </div>
             )}
           </>
@@ -1135,6 +1211,16 @@ function GameBoard({ state, network, act, flash, theme, embedKey, onEnterImmersi
           onClose={() => setSvOpen(false)}
           onGuess={async (p) => { const r = await act('walk', p); if (!r?.error) act('guess', p); }}
           onDone={async (p) => { await act('walk', p); setSvOpen(false); }}
+        />
+      )}
+      {cameraOpen && embedKey && state.hider && state.pendingPhoto && (
+        <HiderCamera
+          embedKey={embedKey}
+          center={{ lat: state.hider.lat, lng: state.hider.lng }}
+          instructions={network?.photoKinds?.[state.pendingPhoto.kind]?.instructions}
+          onCapture={(pov) => act('photoCapture', pov)}
+          onUploadFile={sendPhotoFile}
+          onCancel={() => setCameraOpen(false)}
         />
       )}
     </div>

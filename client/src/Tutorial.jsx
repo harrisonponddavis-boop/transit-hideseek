@@ -57,12 +57,12 @@ function steps(state, network) {
       finish: true },
   ];
 
-  // Teach the one Photo right before confirming, when the server has it enabled.
+  // Teach the Photo right before confirming, when the server has it enabled.
   if (state.photoAvailable) {
     const i = list.findIndex((st) => st.text.startsWith('Warmer'));
     list.splice(i, 0, {
-      text: "One last tool before you commit: your single Photo. Ask for it in Texts — it's a real Street View picture of the hider's exact spot. Study it; in a moment it's the clue that lands your pin.",
-      target: (s, u) => phoneThen(u, 'texts', 'chip-photo'),
+      text: "One last tool before you commit: a Photo. Ask for one in Texts — it's a real Street View picture of the hider's exact spot, aimed to match what you asked. Study it; in a moment it's the clue that lands your pin. (You can buy as many angles as your coins allow.)",
+      target: (s, u) => phoneThen(u, 'texts', 'chip-photo-tallest'),
       done: (s) => !!s.photoUsed,
     });
   }

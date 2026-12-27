@@ -54,11 +54,10 @@ async function checkScavenger(imageDataUrl, find, check) {
     }
     const j = await res.json();
     const text = (j.content || []).map((c) => c.text || '').join('').trim();
-    console.log(`[ai] stop=${j.stop_reason} text=${JSON.stringify(text).slice(0, 300)}`);
     const jm = /\{[\s\S]*\}/.exec(text);
-    if (!jm) return { pass: false, reason: `AI said: ${text.slice(0, 80) || '(empty)'}` };
+    if (!jm) { console.error('[ai] unparseable reply:', text.slice(0, 120)); return { pass: false, reason: 'could not read the result — try again' }; }
     let parsed;
-    try { parsed = JSON.parse(jm[0]); } catch { return { pass: false, reason: `AI said: ${text.slice(0, 80)}` }; }
+    try { parsed = JSON.parse(jm[0]); } catch { return { pass: false, reason: 'could not read the result — try again' }; }
     return { pass: !!parsed.pass, reason: String(parsed.reason || '').slice(0, 80) };
   } catch (e) {
     console.error('[ai] fetch threw:', e.message);

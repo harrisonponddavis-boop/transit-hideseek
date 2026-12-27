@@ -65,6 +65,11 @@ export default function ImmersiveView({ state, network, act, embedKey, job, onEx
   const [phoneTheme, setPhoneTheme] = useState(() => {
     try { return localStorage.getItem('ths-phone-theme') || 'light'; } catch { return 'light'; }
   });
+  // Basemap for the full-screen map (light / dark / satellite) — separate from
+  // the phone skin, so the seeker can switch their map to satellite.
+  const [mapBase, setMapBase] = useState(() => {
+    try { return localStorage.getItem('ths-map-base') || 'light'; } catch { return 'light'; }
+  });
   const [lightbox, setLightbox] = useState(null);
   const [busScene, setBusScene] = useState(false); // fullscreen "at the stop" boarding scene
   const [traveling, setTraveling] = useState(null); // destination name while the ride wipe plays
@@ -82,6 +87,9 @@ export default function ImmersiveView({ state, network, act, embedKey, job, onEx
   useEffect(() => {
     try { localStorage.setItem('ths-phone-theme', phoneTheme); } catch { /* ignore */ }
   }, [phoneTheme]);
+  useEffect(() => {
+    try { localStorage.setItem('ths-map-base', mapBase); } catch { /* ignore */ }
+  }, [mapBase]);
 
   // Drop / remove the glowing stop pin on the live panorama.
   const clearStopMarker = () => {
@@ -279,7 +287,7 @@ export default function ImmersiveView({ state, network, act, embedKey, job, onEx
         <>
           {confirmed ? (
             <EndgameView state={state} network={network} act={actRef.current} latestPhoto={latestPhoto} livePos={pos}
-              ruledOut={ruledOut} theme={phoneTheme} onDropPin={dropPin} onPhoto={() => latestPhoto && setLightbox(latestPhoto)} />
+              ruledOut={ruledOut} theme={phoneTheme} mapBase={mapBase} setMapBase={setMapBase} onDropPin={dropPin} onPhoto={() => latestPhoto && setLightbox(latestPhoto)} />
           ) : (
             <>
               {ruledOut && <div className="imm-warning">⚠ Your answers have ruled out this spot</div>}
@@ -316,7 +324,7 @@ export default function ImmersiveView({ state, network, act, embedKey, job, onEx
           )}
 
           {phoneOpen && app === 'maps' && (
-            <MapsApp network={network} state={state} livePos={pos} theme={phoneTheme} act={actRef.current} onBack={goHome}
+            <MapsApp network={network} state={state} livePos={pos} theme={phoneTheme} mapBase={mapBase} setMapBase={setMapBase} act={actRef.current} onBack={goHome}
               savedView={mapsViewRef.current} onView={(v) => { mapsViewRef.current = v; }} />
           )}
 
@@ -621,7 +629,10 @@ function TextsApp({ state, network, act, hiderName, onOpenPhoto }) {
   );
 }
 
-function MapsApp({ network, state, livePos, theme, act, onBack, savedView, onView }) {
+const nextBase = (b) => (b === 'light' ? 'dark' : b === 'dark' ? 'satellite' : 'light');
+const baseLabel = (b) => (b === 'light' ? '☾ Night' : b === 'dark' ? '🛰 Satellite' : '☀ Day');
+
+function MapsApp({ network, state, livePos, theme, mapBase, setMapBase, act, onBack, savedView, onView }) {
   const [sel, setSel] = useState(null);
   const [pendingWalk, setPendingWalk] = useState(null);
   const [walkMsg, setWalkMsg] = useState(null);
@@ -669,10 +680,13 @@ function MapsApp({ network, state, livePos, theme, act, onBack, savedView, onVie
 
   return (
     <div className="maps-fullscreen">
+      <button className="map-base-toggle" onClick={() => setMapBase(nextBase(mapBase))} title="Light / dark / satellite">
+        {baseLabel(mapBase)}
+      </button>
       <MapView
         key={`maps-${network?.id}`}
         network={network}
-        theme={theme === 'light' ? 'light' : 'dark'}
+        theme={mapBase}
         seekerStation={state.seekerStation}
         seekerPos={here}
         thermoStart={state.thermoStart}
@@ -749,7 +763,7 @@ function MapLegend({ lines }) {
   );
 }
 
-function EndgameView({ state, network, act, latestPhoto, livePos, ruledOut, theme, onDropPin, onPhoto }) {
+function EndgameView({ state, network, act, latestPhoto, livePos, ruledOut, theme, mapBase, setMapBase, onDropPin, onPhoto }) {
   const [pendingWalk, setPendingWalk] = useState(null); // where a map tap is walking you
   const [walkNote, setWalkNote] = useState(null);
   // follow where you've wandered in Street View, so the dot + map track you live
@@ -791,10 +805,13 @@ function EndgameView({ state, network, act, latestPhoto, livePos, ruledOut, them
         <div className="eg-map" data-tut="eg-map">
           <div className="eg-panel-label">{walkNote || (pendingWalk ? 'Walking…' : 'Tap the map to walk there')}</div>
           <div className="eg-map-inner">
+            <button className="map-base-toggle" onClick={() => setMapBase(nextBase(mapBase))} title="Light / dark / satellite">
+              {baseLabel(mapBase)}
+            </button>
             <MapView
               key={`eg-${network?.id}`}
               network={network}
-              theme={theme === 'light' ? 'light' : 'dark'}
+              theme={mapBase}
               seekerStation={state.seekerStation}
               seekerPos={here}
               radarHistory={radarHistory}

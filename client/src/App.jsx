@@ -282,7 +282,7 @@ export default function App() {
   else if (state.phase === 'lobby') view = <Lobby state={state} act={act} />;
   else if (state.phase === 'hiding')
     view = state.you.role === 'hider'
-      ? <HideSetup network={network} act={act} theme={theme} />
+      ? <HideSetup network={network} act={act} theme={theme} setTheme={setTheme} />
       : <WaitingBoard text={`The hider is choosing a spot somewhere in ${network?.name || 'the city'}`} />;
   else if (seekerSeeking && immersive && network) {
     immersiveActive = true;
@@ -757,7 +757,7 @@ function WaitingBoard({ text }) {
 }
 
 // Hider picks a station, then an exact spot within the zone
-function HideSetup({ network, act, theme }) {
+function HideSetup({ network, act, theme, setTheme }) {
   const [stationId, setStationId] = useState(null);
   const [pin, setPin] = useState(null);
   const station = stationId && network ? network.stations[stationId] : null;
@@ -768,6 +768,13 @@ function HideSetup({ network, act, theme }) {
         <div className="mode-banner">
           {!stationId ? 'Step 1 · Click a station to hide near' : `Step 2 · Click your exact hiding spot near ${station.name}`}
         </div>
+        <button
+          className="map-base-toggle"
+          onClick={() => setTheme(theme === 'light' ? 'dark' : theme === 'dark' ? 'satellite' : 'light')}
+          title="Light / dark / satellite"
+        >
+          {theme === 'light' ? '☾ Night' : theme === 'dark' ? '🛰 Satellite' : '☀ Day'}
+        </button>
         <MapView
           key={network?.id}
           network={network}

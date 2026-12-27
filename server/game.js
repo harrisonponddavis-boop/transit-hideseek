@@ -367,7 +367,8 @@ function maybePlayCurse(game, closingIn = false) {
   const seed = !game.playedFirstCard;
   if (!seed && !closingIn && Math.random() > 0.4) return;
 
-  const card = curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled });
+  // The opening card is always a scavenger curse, so the mode is unmistakable.
+  const card = curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled, forceScavenger: seed });
   if (!card) return;
   game.playedFirstCard = true;
 

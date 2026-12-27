@@ -594,6 +594,9 @@ function TextsApp({ state, network, act, hiderName, onOpenPhoto }) {
               </div>
             );
           }
+          if (f.kind === 'curse' && f.text) {
+            return <div className="txt-note txt-curse" key={i}>{f.text}</div>;
+          }
           if ((f.kind === 'system' || f.kind === 'move' || f.kind === 'walk' || f.kind === 'guess') && f.text) {
             return <div className="txt-note" key={i}>{f.text}</div>;
           }

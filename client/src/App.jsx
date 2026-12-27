@@ -353,7 +353,8 @@ function Home({ flash, user, accounts, aiEnabled, onAuthed, onLogout, onCareer, 
   const [code, setCode] = useState('');
   const [cities, setCities] = useState([]);
   const [cityId, setCityId] = useState('sf');
-  const [expert, setExpert] = useState(false); // expert mode: the Phantom curses you
+  const [expert, setExpertState] = useState(() => { try { return localStorage.getItem('ths-expert') === '1'; } catch { return false; } });
+  const setExpert = (v) => { const n = typeof v === 'function' ? v(expert) : v; setExpertState(n); try { localStorage.setItem('ths-expert', n ? '1' : '0'); } catch { /* ignore */ } };
   const [showHelp, setShowHelp] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => {
     try { return !localStorage.getItem('ths-seen-help'); } catch { return false; }

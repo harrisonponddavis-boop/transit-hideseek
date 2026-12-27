@@ -64,9 +64,9 @@ function pickScavenger(ids, rnd = Math.random) {
 
 // Draw the next card the hider plays. ~70% scavenger (when AI is on and any are
 // enabled), ~30% a time/resource card.
-function drawCard({ scavengerIds, aiEnabled, rnd = Math.random }) {
+function drawCard({ scavengerIds, aiEnabled, forceScavenger = false, rnd = Math.random }) {
   const canScav = aiEnabled && (scavengerIds ? scavengerIds.length : allScavengerIds().length) > 0;
-  if (canScav && rnd() < 0.7) {
+  if (canScav && (forceScavenger || rnd() < 0.7)) {
     const c = pickScavenger(scavengerIds, rnd);
     if (c) return { kind: 'scavenger', id: c.id, name: c.name, find: c.find, check: c.check, tier: c.tier };
   }

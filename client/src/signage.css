@@ -508,3 +508,10 @@ input[type='text']:focus, input[type='password']:focus { border-color: var(--amb
 .mm-tier-easy { background: var(--line-green); }
 .mm-tier-medium { background: var(--line-amber); }
 .mm-tier-hard { background: var(--line-red); }
+
+/* curse notes in the field-phone Texts thread + classic log */
+.txt-curse {
+  background: #121417 !important; color: var(--line-amber) !important;
+  border: 1px solid var(--line-amber); font-weight: 700;
+}
+.feed-item.curse { color: var(--line-amber); font-weight: 700; }

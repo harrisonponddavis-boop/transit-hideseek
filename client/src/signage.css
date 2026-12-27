@@ -515,3 +515,32 @@ input[type='text']:focus, input[type='password']:focus { border-color: var(--amb
   border: 1px solid var(--line-amber); font-weight: 700;
 }
 .feed-item.curse { color: var(--line-amber); font-weight: 700; }
+
+/* ---- Expert Mode: the hider's deck panel (multiplayer) ---- */
+.hider-deck {
+  position: fixed; right: 12px; bottom: 12px; z-index: 1300;
+  width: min(340px, 92vw);
+  background: #121417; color: #fff;
+  border: 2px solid var(--line-amber); border-radius: 12px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.45);
+  padding: 10px 12px;
+}
+.hider-deck .deck-head { font-family: var(--display); font-weight: 800; color: var(--line-amber); letter-spacing: .04em; margin-bottom: 8px; }
+.hider-deck .deck-draw-label, .hider-deck .deck-hand-label { font-size: 12px; color: #aeb4bd; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .05em; }
+.deck-cards { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.deck-card {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  background: #1b1f25; color: #fff; border: 1px solid #2c333c; border-left-width: 4px;
+  border-radius: 8px; padding: 7px 10px; cursor: pointer; width: 100%;
+}
+.deck-card b { font-size: 13px; }
+.deck-card span { font-size: 11px; color: #aeb4bd; }
+.deck-card.tier-easy { border-left-color: var(--line-green); }
+.deck-card.tier-medium { border-left-color: var(--line-amber); }
+.deck-card.tier-hard { border-left-color: var(--line-red); }
+.deck-card.tier-x { border-left-color: var(--line-blue); } /* time/coin cards */
+.deck-card.sel { outline: 2px solid var(--line-amber); background: #262b17; }
+.deck-card.hand { flex-direction: row; align-items: center; justify-content: space-between; cursor: default; }
+.deck-card.hand .dc-text { display: flex; flex-direction: column; gap: 2px; }
+.deck-hand { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.deck-active { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--line-amber); }

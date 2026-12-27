@@ -409,6 +409,67 @@ async function curseProof(game, key, pov = {}) {
   return { ok: true, pass: false, reason: verdict.reason || 'Not spotted — keep looking.' };
 }
 
+// ---- Multiplayer: the human hider's deck (draw / keep / play) ----------------
+
+// How many cards a question lets the hider draw, and how many they keep.
+const DRAW_RULES = {
+  photo: { draw: 1, keep: 1 },
+  matching: { draw: 3, keep: 1 },
+};
+const DEFAULT_DRAW = { draw: 2, keep: 1 };
+const HAND_CAP = 6;
+
+// Card fields safe to show (never the AI `check` prompt).
+function safeCard(c) {
+  return c.kind === 'scavenger'
+    ? { kind: 'scavenger', id: c.id, name: c.name, find: c.find, tier: c.tier }
+    : { kind: c.kind, id: c.id, name: c.name, text: c.text, minutes: c.minutes, amount: c.amount };
+}
+
+// A seeker asked a question → deal the hider a draw to choose from.
+function dealDraw(game, questionType) {
+  if (!game.expert || game.solo || game.phase !== 'seeking') return;
+  if (game.pendingDraw) return; // resolve the last draw first
+  const rule = DRAW_RULES[questionType] || DEFAULT_DRAW;
+  const cards = [];
+  for (let i = 0; i < rule.draw; i++) cards.push(curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled }));
+  game.pendingDraw = { cards, keep: rule.keep };
+}
+
+// Hider keeps chosen cards from the pending draw (up to the keep limit).
+function keepDrawn(game, keepIndexes = []) {
+  const pd = game.pendingDraw;
+  if (!pd) return { error: 'Nothing to keep right now' };
+  game.hiderHand = game.hiderHand || [];
+  const idx = [...new Set(keepIndexes.map(Number).filter((n) => n >= 0 && n < pd.cards.length))].slice(0, pd.keep);
+  for (const i of idx) game.hiderHand.push(pd.cards[i]);
+  while (game.hiderHand.length > HAND_CAP) game.hiderHand.shift(); // oldest falls off
+  game.pendingDraw = null;
+  return { ok: true };
+}
+
+// Hider plays a card from hand onto the seekers.
+function playHandCard(game, handIndex) {
+  if (!game.expert || game.solo || game.phase !== 'seeking') return { error: 'Not an expert game in play' };
+  const hand = game.hiderHand || [];
+  const card = hand[handIndex];
+  if (!card) return { error: 'No such card' };
+  if (card.kind === 'scavenger' && game.activeCurse) return { error: 'A curse is already on the seekers — wait for it to clear' };
+
+  if (card.kind === 'scavenger') {
+    game.activeCurse = { kind: 'scavenger', id: card.id, name: card.name, find: card.find, check: card.check, attempts: 0 };
+    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider curses you: ${card.find} You can't ask or guess until you do.`, curse: { name: card.name, find: card.find } });
+  } else if (card.kind === 'time') {
+    game.clock += card.minutes;
+    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider plays a card — ${card.text}` });
+  } else if (card.kind === 'coins') {
+    game.coins = Math.max(0, game.coins - card.amount);
+    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider plays a card — ${card.text}` });
+  }
+  hand.splice(handIndex, 1);
+  return { ok: true };
+}
+
 // Give up a scavenger curse: it lifts, but the clock jumps.
 function giveUpCurse(game) {
   const c = game.activeCurse;
@@ -426,6 +487,10 @@ function setOptions(game, opts = {}) {
     const r = Number(opts.winRadius);
     if (!RULES.WIN_RADIUS_OPTIONS.includes(r)) return { error: 'Invalid tag distance' };
     game.winRadius = r;
+  }
+  if (opts.expert !== undefined) {
+    game.expert = !!opts.expert;
+    if (game.expert) { game.hiderHand = game.hiderHand || []; game.pendingDraw = game.pendingDraw || null; }
   }
   return { ok: true };
 }
@@ -779,6 +844,11 @@ function viewFor(game, playerId) {
     winner: game.winner,
     rules: { ...RULES, WIN_RADIUS_METERS: game.winRadius },
   };
+  // Expert multiplayer: the hider sees their own deck (never the seekers)
+  if (isHider && game.expert && !game.solo) {
+    base.hiderHand = (game.hiderHand || []).map(safeCard);
+    base.pendingDraw = game.pendingDraw ? { cards: game.pendingDraw.cards.map(safeCard), keep: game.pendingDraw.keep } : null;
+  }
   // the tutorial openly tells the rookie which station to ride to
   if (game.tutorial && game.hider) base.tutorialTarget = game.hider.stationId;
   // Hider location revealed only to the hider, or to everyone once the game ends
@@ -804,4 +874,5 @@ module.exports = {
   board, disembark, linesAt, alongLineMins,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, pickSoloSpot, earnStudy,
   maybePlayCurse, curseProof, giveUpCurse,
+  dealDraw, keepDrawn, playHandCard,
 };

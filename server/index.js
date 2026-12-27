@@ -9,6 +9,7 @@ const {
   board, disembark,
   createSoloGame, placeSoloHider, placeTutorialHider, soloPhoto, matchCategoriesFor, earnStudy,
   maybePlayCurse, curseProof, giveUpCurse,
+  dealDraw, keepDrawn, playHandCard,
 } = require('./game');
 const db = require('./db');
 const auth = require('./auth');
@@ -210,7 +211,7 @@ io.on('connection', (socket) => {
 
   const game = () => games.get(gameCode);
 
-  socket.on('create', ({ name, cityId, map }, cb) => {
+  socket.on('create', ({ name, cityId, map, expert, curseIds }, cb) => {
     if (games.size >= MAX_ROOMS) return cb({ error: 'Server is full — try again in a bit' });
     playerId = socket.id;
     socketsByPlayer.set(playerId, socket);
@@ -220,6 +221,12 @@ io.on('connection', (socket) => {
       catch (e) { return cb({ error: `Map problem: ${e.message}` }); }
     }
     const g = createGame(playerId, (name || 'Host').slice(0, 20), customCity ? 'custom' : cityId, customCity);
+    // Expert Mode: the hider draws & plays a deck of curses on the seekers.
+    if (expert) {
+      g.expert = true;
+      g.curseIds = Array.isArray(curseIds) ? curseIds : (map && Array.isArray(map.curses) ? map.curses : null);
+      g.hiderHand = []; g.pendingDraw = null; g.activeCurse = null;
+    }
     games.set(g.code, g);
     gameCode = g.code;
     cb({ ok: true, code: g.code });
@@ -376,7 +383,31 @@ io.on('connection', (socket) => {
     const r = g.solo && type === 'photo' ? await soloPhoto(g, STREET_VIEW_KEY, params?.kind) : ask(g, type, params);
     // Expert Mode: after a real question, the Phantom may play a curse — and
     // reliably does once the seekers have the zone locked (they're closing in).
-    if (r.ok && g.expert && g.solo && type !== 'photo') maybePlayCurse(g, !!g.stationConfirmed);
+    if (r.ok && g.expert && type !== 'photo') {
+      if (g.solo) maybePlayCurse(g, !!g.stationConfirmed); // AI hider auto-plays
+      else dealDraw(g, type);                              // human hider draws to hand
+    }
+    cb?.(r);
+    if (r.ok) broadcast(g);
+  });
+
+  // Expert multiplayer: the hider keeps cards from a draw, and plays them.
+  socket.on('curseKeep', ({ keep }, cb) => {
+    const g = game();
+    if (!g) return cb?.(GONE);
+    const me = g.players.find((p) => p.id === playerId);
+    if (me?.role !== 'hider') return cb?.({ error: 'Only the hider manages the deck' });
+    const r = keepDrawn(g, Array.isArray(keep) ? keep : []);
+    cb?.(r);
+    if (r.ok) broadcast(g);
+  });
+
+  socket.on('playCurse', ({ handIndex }, cb) => {
+    const g = game();
+    if (!g) return cb?.(GONE);
+    const me = g.players.find((p) => p.id === playerId);
+    if (me?.role !== 'hider') return cb?.({ error: 'Only the hider plays cards' });
+    const r = playHandCard(g, Number(handIndex));
     cb?.(r);
     if (r.ok) broadcast(g);
   });

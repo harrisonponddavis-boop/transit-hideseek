@@ -319,6 +319,9 @@ export default function App() {
           onClose={() => setCurseCamOpen(false)}
         />
       )}
+      {state && state.phase === 'seeking' && state.you.role === 'hider' && state.expert && !state.solo && (
+        <HiderDeck state={state} act={act} />
+      )}
       {tutorialMode && state && <Tutorial state={state} network={network} onFinish={finishTutorial} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
@@ -459,10 +462,10 @@ function Home({ flash, user, accounts, aiEnabled, onAuthed, onLogout, onCareer, 
                 <span className="mt-name">Career / Story</span>
                 <span className="mt-sub">Jobs, cash, stars & skins</span>
               </button>
-              <button className="mode-tile multi" onClick={() => go('create', { name, cityId })}>
+              <button className="mode-tile multi" onClick={() => go('create', { name, cityId, expert })}>
                 <span className="mt-icon">👥</span>
-                <span className="mt-name">Create a game</span>
-                <span className="mt-sub">Play with friends</span>
+                <span className="mt-name">Create a game{expert ? ' ⚡' : ''}</span>
+                <span className="mt-sub">{expert ? 'Expert · you draw curses' : 'Play with friends'}</span>
               </button>
               <button className="mode-tile study" onClick={() => go('createSolo', { name, cityId, study: true })}>
                 <span className="mt-icon">📝</span>
@@ -713,6 +716,17 @@ function Lobby({ state, act }) {
               </button>
             ))}
           </div>
+        </div>
+        <div className="field">
+          <label>Expert Mode — the hider draws & plays curses{!isHost && ' (host picks)'}</label>
+          <button
+            className={`expert-toggle ${state.expert ? 'on' : 'ghost'}`}
+            disabled={!isHost}
+            onClick={() => act('setOptions', { expert: !state.expert })}
+          >
+            <span className="mt-icon">⚡</span>
+            <span>{state.expert ? 'Expert Mode: ON' : 'Expert Mode: off'}</span>
+          </button>
         </div>
         {isHost ? (
           <button style={{ width: '100%' }} disabled={hiders !== 1 || seekers < 1} onClick={() => act('start')}>
@@ -969,6 +983,55 @@ function CurseCamera({ embedKey, start, curse, onSubmit, onGiveUp, onClose }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Expert Mode (multiplayer): the human hider's deck — keep cards from each
+// draw, then play curses on the seekers.
+function HiderDeck({ state, act }) {
+  const pd = state.pendingDraw;
+  const hand = state.hiderHand || [];
+  const activeCurse = state.activeCurse;
+  const [sel, setSel] = useState([]);
+  const drawKey = pd ? pd.cards.map((c) => c.id).join(',') : '';
+  useEffect(() => { setSel([]); }, [drawKey]);
+
+  const keepN = pd?.keep || 1;
+  const toggle = (i) => setSel((s) => (s.includes(i) ? s.filter((x) => x !== i) : s.length < keepN ? [...s, i] : s));
+  const label = (c) => c.name;
+  const sub = (c) => (c.kind === 'scavenger' ? c.find : c.text);
+
+  return (
+    <div className="hider-deck">
+      <div className="deck-head">⚡ Your curse deck</div>
+      {pd ? (
+        <div className="deck-draw">
+          <div className="deck-draw-label">You drew {pd.cards.length} — keep {keepN}:</div>
+          <div className="deck-cards">
+            {pd.cards.map((c, i) => (
+              <button key={i} className={`deck-card tier-${c.tier || 'x'} ${sel.includes(i) ? 'sel' : ''}`} onClick={() => toggle(i)}>
+                <b>{label(c)}</b><span>{sub(c)}</span>
+              </button>
+            ))}
+          </div>
+          <button className="small" disabled={sel.length === 0} onClick={() => act('curseKeep', { keep: sel })}>
+            Keep {sel.length}/{keepN}
+          </button>
+        </div>
+      ) : (
+        <div className="deck-hand">
+          <div className="deck-hand-label">Hand · {hand.length}</div>
+          {hand.length === 0 && <p className="hint" style={{ margin: 0 }}>Seekers' questions deal you cards — keep the mean ones, then play them here.</p>}
+          {hand.map((c, i) => (
+            <div key={i} className={`deck-card hand tier-${c.tier || 'x'}`}>
+              <div className="dc-text"><b>{label(c)}</b><span>{sub(c)}</span></div>
+              <button className="small" disabled={c.kind === 'scavenger' && !!activeCurse} onClick={() => act('playCurse', { handIndex: i })}>Play</button>
+            </div>
+          ))}
+          {activeCurse && <div className="deck-active">⚡ On the seekers now: {activeCurse.name}</div>}
+        </div>
+      )}
     </div>
   );
 }

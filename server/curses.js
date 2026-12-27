@@ -44,6 +44,21 @@ const SPECIAL = [
   { id: 'c5',   type: 'coins', name: 'Lose 5 coins',  amount: 5,   text: 'Robbed — you lose 5 coins.' },
 ];
 
+// Constraint curses: no AI, no Street View — the game engine enforces them from
+// movement state and clears them the moment the seeker complies. Unlike a
+// scavenger curse, the seeker isn't frozen out of everything — the constraint
+// just reshapes their next move (and the clock keeps ticking).
+//  - walkonce : can't ride until you get off and walk somewhere.
+//  - moveonce : can't ask a question until you make a move.
+//  - backtrack: your next ride must return to the stop you just left.
+//  - dwell    : your next trip is slowed — +mins added once.
+const CONSTRAINT = [
+  { id: 'walkonly',  ctype: 'walkonce',  name: 'Walk only',  find: 'No riding — get off the system and walk somewhere before you board again.' },
+  { id: 'nopeek',    ctype: 'moveonce',  name: 'No peeking', find: 'No questions until you make a move (ride or walk).' },
+  { id: 'backtrack', ctype: 'backtrack', name: 'Backtrack',  find: 'Your next ride must return to the stop you just left.' },
+  { id: 'slowzone',  ctype: 'dwell', mins: 6, name: 'Slow zone', find: 'Signal trouble — your next trip drags, +6 min added when you move.' },
+];
+
 const SCAV_BY_ID = Object.fromEntries(SCAVENGER.map((c) => [c.id, c]));
 const allScavengerIds = () => SCAVENGER.map((c) => c.id);
 const scavengerById = (id) => SCAV_BY_ID[id] || null;
@@ -62,18 +77,41 @@ function pickScavenger(ids, rnd = Math.random) {
   return pool[pool.length - 1];
 }
 
-// Draw the next card the hider plays. ~70% scavenger (when AI is on and any are
-// enabled), ~30% a time/resource card.
+// Normalizers — give every card a single `kind` the game engine branches on.
+function wrapScavenger(c) {
+  return c && { kind: 'scavenger', id: c.id, name: c.name, find: c.find, check: c.check, tier: c.tier };
+}
+function wrapSpecial(s) {
+  return { kind: s.type, id: s.id, name: s.name, text: s.text, minutes: s.minutes, amount: s.amount };
+}
+function wrapConstraint(c) {
+  return { kind: 'constraint', id: c.id, ctype: c.ctype, name: c.name, find: c.find, mins: c.mins };
+}
+const pickSpecial = (rnd = Math.random) => wrapSpecial(SPECIAL[Math.floor(rnd() * SPECIAL.length)]);
+const pickConstraint = (rnd = Math.random) => wrapConstraint(CONSTRAINT[Math.floor(rnd() * CONSTRAINT.length)]);
+
+// Draw the next card the hider plays. When the AI checker is on and scavengers
+// are enabled: ~65% scavenger, ~15% constraint, ~20% time/coin — scavenger-heavy
+// as agreed, with constraints sprinkled in. When the AI is off (no scavengers):
+// split constraint / time-coin so the deck still bites.
 function drawCard({ scavengerIds, aiEnabled, forceScavenger = false, rnd = Math.random }) {
   const canScav = aiEnabled && (scavengerIds ? scavengerIds.length : allScavengerIds().length) > 0;
-  if (canScav && (forceScavenger || rnd() < 0.7)) {
-    const c = pickScavenger(scavengerIds, rnd);
-    if (c) return { kind: 'scavenger', id: c.id, name: c.name, find: c.find, check: c.check, tier: c.tier };
+  if (canScav && forceScavenger) {
+    const c = wrapScavenger(pickScavenger(scavengerIds, rnd));
+    if (c) return c;
   }
-  const s = SPECIAL[Math.floor(rnd() * SPECIAL.length)];
-  return { kind: s.type, id: s.id, name: s.name, text: s.text, minutes: s.minutes, amount: s.amount };
+  const roll = rnd();
+  if (canScav) {
+    if (roll < 0.65) { const c = wrapScavenger(pickScavenger(scavengerIds, rnd)); if (c) return c; }
+    if (roll < 0.80) return pickConstraint(rnd);
+    return pickSpecial(rnd);
+  }
+  return roll < 0.5 ? pickConstraint(rnd) : pickSpecial(rnd);
 }
 
 module.exports = {
-  SCAVENGER, SPECIAL, allScavengerIds, scavengerById, pickScavenger, drawCard,
+  SCAVENGER, SPECIAL, CONSTRAINT,
+  allScavengerIds, scavengerById, pickScavenger,
+  wrapScavenger, wrapSpecial, wrapConstraint, pickSpecial, pickConstraint,
+  drawCard,
 };

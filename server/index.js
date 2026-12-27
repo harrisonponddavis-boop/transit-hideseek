@@ -384,8 +384,8 @@ io.on('connection', (socket) => {
     // Expert Mode: after a real question, the Phantom may play a curse — and
     // reliably does once the seekers have the zone locked (they're closing in).
     if (r.ok && g.expert && type !== 'photo') {
-      if (g.solo) maybePlayCurse(g, !!g.stationConfirmed); // AI hider auto-plays
-      else dealDraw(g, type);                              // human hider draws to hand
+      if (g.solo) maybePlayCurse(g);         // AI hider auto-plays (threat-aware)
+      else dealDraw(g, type);                // human hider draws to hand
     }
     cb?.(r);
     if (r.ok) broadcast(g);

@@ -544,3 +544,8 @@ input[type='text']:focus, input[type='password']:focus { border-color: var(--amb
 .deck-card.hand .dc-text { display: flex; flex-direction: column; gap: 2px; }
 .deck-hand { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
 .deck-active { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--line-amber); }
+
+/* ---- Constraint curses (no AI check — clear by complying) ---- */
+.curse-banner.constraint { border-color: var(--line-blue); }
+.curse-banner.constraint .curse-text b { color: var(--line-blue); }
+.deck-card.tier-con { border-left-color: var(--line-blue); }

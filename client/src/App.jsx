@@ -309,6 +309,11 @@ export default function App() {
           </div>
         </div>
       )}
+      {activeCurse?.kind === 'constraint' && (
+        <div className="curse-banner constraint">
+          <div className="curse-text"><b>⚡ Cursed — {activeCurse.name}</b><span>{activeCurse.find} It lifts the moment you comply.</span></div>
+        </div>
+      )}
       {curseCamOpen && activeCurse?.kind === 'scavenger' && embedKey && state.seekerPos && (
         <CurseCamera
           embedKey={embedKey}
@@ -1000,7 +1005,8 @@ function HiderDeck({ state, act }) {
   const keepN = pd?.keep || 1;
   const toggle = (i) => setSel((s) => (s.includes(i) ? s.filter((x) => x !== i) : s.length < keepN ? [...s, i] : s));
   const label = (c) => c.name;
-  const sub = (c) => (c.kind === 'scavenger' ? c.find : c.text);
+  const sub = (c) => c.find || c.text;
+  const tierClass = (c) => (c.kind === 'constraint' ? 'con' : c.tier || 'x');
 
   return (
     <div className="hider-deck">
@@ -1010,7 +1016,7 @@ function HiderDeck({ state, act }) {
           <div className="deck-draw-label">You drew {pd.cards.length} — keep {keepN}:</div>
           <div className="deck-cards">
             {pd.cards.map((c, i) => (
-              <button key={i} className={`deck-card tier-${c.tier || 'x'} ${sel.includes(i) ? 'sel' : ''}`} onClick={() => toggle(i)}>
+              <button key={i} className={`deck-card tier-${tierClass(c)} ${sel.includes(i) ? 'sel' : ''}`} onClick={() => toggle(i)}>
                 <b>{label(c)}</b><span>{sub(c)}</span>
               </button>
             ))}
@@ -1024,9 +1030,9 @@ function HiderDeck({ state, act }) {
           <div className="deck-hand-label">Hand · {hand.length}</div>
           {hand.length === 0 && <p className="hint" style={{ margin: 0 }}>Seekers' questions deal you cards — keep the mean ones, then play them here.</p>}
           {hand.map((c, i) => (
-            <div key={i} className={`deck-card hand tier-${c.tier || 'x'}`}>
+            <div key={i} className={`deck-card hand tier-${tierClass(c)}`}>
               <div className="dc-text"><b>{label(c)}</b><span>{sub(c)}</span></div>
-              <button className="small" disabled={c.kind === 'scavenger' && !!activeCurse} onClick={() => act('playCurse', { handIndex: i })}>Play</button>
+              <button className="small" disabled={(c.kind === 'scavenger' || c.kind === 'constraint') && !!activeCurse} onClick={() => act('playCurse', { handIndex: i })}>Play</button>
             </div>
           ))}
           {activeCurse && <div className="deck-active">⚡ On the seekers now: {activeCurse.name}</div>}

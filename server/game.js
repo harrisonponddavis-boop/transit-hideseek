@@ -359,24 +359,25 @@ async function capturePhoto(game, key, pov = {}) {
 // Called after the seekers ask a question (solo expert games only). The Phantom
 // may play a card: a scavenger curse (blocks asking until cleared), or an
 // instant time/coin penalty. `closingIn` guarantees a play when they're hot.
-function maybePlayCurse(game, closingIn = false) {
-  if (!game.expert || !game.solo || game.phase !== 'seeking') return;
-  if (game.activeCurse) return;                 // one curse at a time
-  // Always play a card on the first question (so the mode announces itself),
-  // then reliably once the zone is locked, else ~2 in 5 questions.
-  const seed = !game.playedFirstCard;
-  if (!seed && !closingIn && Math.random() > 0.4) return;
-
-  // The opening card is always a scavenger curse, so the mode is unmistakable.
-  const card = curses.drawCard({ scavengerIds: game.curseIds, aiEnabled: ai.enabled, forceScavenger: seed });
-  if (!card) return;
-  game.playedFirstCard = true;
-
+// Apply any card to the seekers — shared by the solo Phantom and the human
+// hider. Scavenger & constraint curses set game.activeCurse; time/coin resolve
+// instantly. `who` colours the feed line.
+function applyCard(game, card, who = 'The Phantom') {
   if (card.kind === 'scavenger') {
     game.activeCurse = { kind: 'scavenger', id: card.id, name: card.name, find: card.find, check: card.check, attempts: 0 };
     game.feed.push({
       kind: 'curse', clock: game.clock,
-      text: `⚡ The Phantom curses you: ${card.find} You can't ask or guess until you do.`,
+      text: `⚡ ${who} curses you: ${card.find} You can't ask or guess until you do.`,
+      curse: { name: card.name, find: card.find },
+    });
+  } else if (card.kind === 'constraint') {
+    game.activeCurse = {
+      kind: 'constraint', id: card.id, name: card.name, find: card.find,
+      ctype: card.ctype, mins: card.mins, prevStation: game.prevStation || null,
+    };
+    game.feed.push({
+      kind: 'curse', clock: game.clock,
+      text: `⚡ ${who} curses you: ${card.name} — ${card.find}`,
       curse: { name: card.name, find: card.find },
     });
   } else if (card.kind === 'time') {
@@ -386,6 +387,79 @@ function maybePlayCurse(game, closingIn = false) {
     game.coins = Math.max(0, game.coins - card.amount);
     game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ ${card.text}` });
   }
+}
+
+function activeConstraint(game) {
+  return game.activeCurse && game.activeCurse.kind === 'constraint' ? game.activeCurse : null;
+}
+// Lift a constraint curse once the seeker has complied.
+function clearConstraint(game) {
+  const c = game.activeCurse;
+  if (!c) return;
+  game.activeCurse = null;
+  game.feed.push({ kind: 'curse', clock: game.clock, text: `✅ Curse lifted — ${c.name}.` });
+}
+
+// Solo "how close are the seekers?" score, updated after each question. Drives
+// how aggressively the Phantom curses and which cards it reaches for.
+function updateThreat(game, type, answer, params = {}) {
+  if (!game.solo) return;
+  let t = game.threat || 0;
+  const yes = typeof answer === 'string' && answer.startsWith('YES');
+  if (type === 'rightStation' && yes) t = 12;                 // they found the station — max
+  else if (type === 'radar') {
+    const r = Number(params.radiusKm);
+    if (yes) t += r <= 0.5 ? 5 : r <= 1 ? 4 : r <= 2 ? 2 : 1; // small-radius YES = very close
+    else t = Math.max(0, t - 1.5);                            // ruled a zone out
+  } else if (type === 'thermometer') t += answer === 'WARMER' ? 2.5 : -1;
+  else if (type === 'sameLine' && yes) t += 2;
+  else if (type === 'matching' && yes) t += 2;
+  else if (type === 'compass') t += 0.5;
+  game.threat = Math.max(0, Math.min(12, t));
+}
+
+// Pick the card the solo Phantom plays, biased by how close the seekers are:
+// far → chip away with time/coin; closing in → stall hard with a scavenger or a
+// movement constraint. Respects the per-map scavenger selection.
+function choosePhantomCard(game, threat, seed) {
+  const aiOK = ai.enabled;
+  const scav = (tiers) => {
+    const pool = curses.SCAVENGER.filter(
+      (c) => (!game.curseIds || game.curseIds.includes(c.id)) && (!tiers || tiers.includes(c.tier)),
+    );
+    return pool.length ? curses.wrapScavenger(pool[Math.floor(Math.random() * pool.length)]) : null;
+  };
+  if (seed) return (aiOK && scav()) || curses.pickConstraint();        // opener: unmistakable
+  if (threat >= 6) return (aiOK && scav(['hard', 'medium'])) || curses.pickConstraint(); // stall hard
+  if (threat >= 3) {
+    const r = Math.random();
+    if (r < 0.5 && aiOK) return scav(['easy', 'medium']) || curses.pickConstraint();
+    if (r < 0.8) return curses.pickConstraint();
+    return curses.pickSpecial();
+  }
+  const r = Math.random();                                             // far: chip away
+  if (r < 0.55) return curses.pickSpecial();
+  if (r < 0.8) return curses.pickConstraint();
+  return (aiOK && scav(['easy'])) || curses.pickSpecial();
+}
+
+// Solo: after a seeker question, the Phantom may play a card. Smarter now —
+// probability and card choice track the threat score, with a short cooldown so
+// it never chains curses turn after turn.
+function maybePlayCurse(game) {
+  if (!game.expert || !game.solo || game.phase !== 'seeking') return;
+  if (game.activeCurse) return;                       // one curse at a time
+  const seed = !game.playedFirstCard;
+  // cooldown: no new curse within 4 min of game clock of the last one
+  if (!seed && game.lastCurseClock != null && game.clock - game.lastCurseClock < 4) return;
+  const threat = game.threat || 0;
+  const p = seed ? 1 : Math.min(0.85, 0.12 + threat * 0.08); // rises as they close in
+  if (Math.random() > p) return;
+  const card = choosePhantomCard(game, threat, seed);
+  if (!card) return;
+  applyCard(game, card, 'The Phantom');
+  game.playedFirstCard = true;
+  game.lastCurseClock = game.clock;
 }
 
 // Seeker submits a Street View view as proof — the AI judges it.
@@ -421,9 +495,9 @@ const HAND_CAP = 6;
 
 // Card fields safe to show (never the AI `check` prompt).
 function safeCard(c) {
-  return c.kind === 'scavenger'
-    ? { kind: 'scavenger', id: c.id, name: c.name, find: c.find, tier: c.tier }
-    : { kind: c.kind, id: c.id, name: c.name, text: c.text, minutes: c.minutes, amount: c.amount };
+  if (c.kind === 'scavenger') return { kind: 'scavenger', id: c.id, name: c.name, find: c.find, tier: c.tier };
+  if (c.kind === 'constraint') return { kind: 'constraint', id: c.id, name: c.name, find: c.find, ctype: c.ctype };
+  return { kind: c.kind, id: c.id, name: c.name, text: c.text, minutes: c.minutes, amount: c.amount };
 }
 
 // A seeker asked a question → deal the hider a draw to choose from.
@@ -454,18 +528,9 @@ function playHandCard(game, handIndex) {
   const hand = game.hiderHand || [];
   const card = hand[handIndex];
   if (!card) return { error: 'No such card' };
-  if (card.kind === 'scavenger' && game.activeCurse) return { error: 'A curse is already on the seekers — wait for it to clear' };
-
-  if (card.kind === 'scavenger') {
-    game.activeCurse = { kind: 'scavenger', id: card.id, name: card.name, find: card.find, check: card.check, attempts: 0 };
-    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider curses you: ${card.find} You can't ask or guess until you do.`, curse: { name: card.name, find: card.find } });
-  } else if (card.kind === 'time') {
-    game.clock += card.minutes;
-    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider plays a card — ${card.text}` });
-  } else if (card.kind === 'coins') {
-    game.coins = Math.max(0, game.coins - card.amount);
-    game.feed.push({ kind: 'curse', clock: game.clock, text: `⚡ The hider plays a card — ${card.text}` });
-  }
+  const isCurse = card.kind === 'scavenger' || card.kind === 'constraint';
+  if (isCurse && game.activeCurse) return { error: 'A curse is already on the seekers — wait for it to clear' };
+  applyCard(game, card, 'The hider');
   hand.splice(handIndex, 1);
   return { ok: true };
 }
@@ -555,6 +620,8 @@ function alongLineMins(line, fromId, toId) {
 // you're "on" the vehicle until you tell the driver your stop (disembark).
 function board(game, lineId) {
   if (game.aboard) return { error: 'You are already on a vehicle' };
+  const con = activeConstraint(game);
+  if (con?.ctype === 'walkonce') return { error: `Walk only — ${con.find}` };
   const city = cityOf(game);
   const line = city.lines.find((l) => l.id === lineId);
   if (!line) return { error: 'Unknown line' };
@@ -585,16 +652,24 @@ function disembark(game, toStationId) {
     game.feed.push({ kind: 'system', clock: game.clock, text: `Stepped back off at ${city.stations[from].name}.` });
     return { ok: true };
   }
+  const con = activeConstraint(game);
+  if (con?.ctype === 'backtrack' && con.prevStation && toStationId !== con.prevStation) {
+    game.aboard = null; // they boarded; make them re-board toward the right stop
+    return { error: `Backtrack — ride back to ${city.stations[con.prevStation]?.name || 'the stop you just left'}.` };
+  }
+  if (con?.ctype === 'dwell') game.clock += con.mins || 6;
   const rideMins = alongLineMins(line, from, toStationId);
   const earned = game.study ? 0 : rideCoins(rideMins);
   game.clock += rideMins;
   game.coins += earned;
+  game.prevStation = from;
   game.seekerStation = toStationId;
   game.aboard = null;
   game.feed.push({
     kind: 'move', clock: game.clock, from, to: toStationId, mins: rideMins,
     text: `Rode the ${line.name} to ${city.stations[toStationId].name} (${rideMins} min, +${earned} coins).`,
   });
+  if (con && (con.ctype === 'backtrack' || con.ctype === 'moveonce' || con.ctype === 'dwell')) clearConstraint(game);
   return { ok: true };
 }
 
@@ -602,6 +677,12 @@ function move(game, toStationId) {
   const city = cityOf(game);
   if (!city.stations[toStationId]) return { error: 'Unknown station' };
   if (toStationId === game.seekerStation && !game.walkPos) return { error: 'Already there' };
+  // Constraint curses that reshape a ride
+  const con = activeConstraint(game);
+  if (con?.ctype === 'walkonce') return { error: `Walk only — ${con.find}` };
+  if (con?.ctype === 'backtrack' && con.prevStation && toStationId !== con.prevStation)
+    return { error: `Backtrack — your next ride must return to ${city.stations[con.prevStation]?.name || 'the stop you just left'}.` };
+  if (con?.ctype === 'dwell') game.clock += con.mins || 6; // one-time slow-down
   const times = city.travelTimes(game.seekerStation);
   const rideMins = times[toStationId] || 0;
   // walked seekers first walk back to their station before riding
@@ -616,8 +697,11 @@ function move(game, toStationId) {
     from: game.seekerStation, to: toStationId, mins, waitMins,
     text: `Seekers ${walkBack ? `walked back to ${city.stations[game.seekerStation].name} and ` : ''}waited ${waitMins} min, then rode to ${city.stations[toStationId].name} (${mins} min total, +${earned} coins)`,
   });
+  game.prevStation = game.seekerStation;
   game.seekerStation = toStationId;
   game.walkPos = null;
+  // a completed ride satisfies backtrack / move-once / the one-time slow-down
+  if (con && (con.ctype === 'backtrack' || con.ctype === 'moveonce' || con.ctype === 'dwell')) clearConstraint(game);
   return { ok: true };
 }
 
@@ -626,6 +710,8 @@ function walk(game, lat, lng) {
   const meters = haversineMeters(pos.lat, pos.lng, lat, lng);
   if (meters > RULES.MAX_WALK_METERS)
     return { error: `Too far to walk in one go (${Math.round(meters)}m, max ${RULES.MAX_WALK_METERS}m) — ride instead` };
+  const con = activeConstraint(game);
+  if (con?.ctype === 'dwell') game.clock += con.mins || 6;
   const mins = walkMinutes(pos, { lat, lng });
   const earned = game.study ? 0 : Math.max(1, Math.round(mins * RULES.WALK_COIN_RATE));
   game.clock += mins;
@@ -635,12 +721,17 @@ function walk(game, lat, lng) {
     kind: 'walk', clock: game.clock, lat, lng, mins,
     text: `Seekers walked ${Math.round(meters)}m ${posLabel(game)} (${mins} min, +${earned} coins)`,
   });
+  // walking satisfies walk-only / move-once / the one-time slow-down
+  if (con && (con.ctype === 'walkonce' || con.ctype === 'moveonce' || con.ctype === 'dwell')) clearConstraint(game);
   return { ok: true };
 }
 
 function ask(game, type, params = {}) {
   if (game.activeCurse?.kind === 'scavenger')
     return { error: `You're cursed — ${game.activeCurse.find} Clear it before asking again.` };
+  const noPeek = activeConstraint(game);
+  if (noPeek?.ctype === 'moveonce')
+    return { error: `No peeking — ${noPeek.find}` };
   const def = QUESTION_DEFS[type];
   if (!def) return { error: 'Unknown question type' };
 
@@ -751,6 +842,7 @@ function ask(game, type, params = {}) {
 
   game.coins -= cost;
   game.feed.push({ kind: 'question', clock: game.clock, type, label, answer, cost, text: `${label} — ${answer}`, ...extra });
+  updateThreat(game, type, answer, params); // solo: track how close the seekers are
 
   // Endgame bonus: confirming the hider's zone triples the coin purse, once
   // per game — so the final hunt isn't starved by question costs.
@@ -839,7 +931,7 @@ function viewFor(game, playerId) {
     photoUsed: game.photoUsed || false,
     expert: game.expert || false,
     activeCurse: game.activeCurse
-      ? { kind: game.activeCurse.kind, name: game.activeCurse.name, find: game.activeCurse.find, attempts: game.activeCurse.attempts || 0 }
+      ? { kind: game.activeCurse.kind, name: game.activeCurse.name, find: game.activeCurse.find, ctype: game.activeCurse.ctype || null, attempts: game.activeCurse.attempts || 0 }
       : null,
     winner: game.winner,
     rules: { ...RULES, WIN_RADIUS_METERS: game.winRadius },
